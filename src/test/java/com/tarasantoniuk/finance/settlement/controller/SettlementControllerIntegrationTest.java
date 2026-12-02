@@ -3,6 +3,7 @@ package com.tarasantoniuk.finance.settlement.controller;
 import com.tarasantoniuk.finance.common.BaseIntegrationTest;
 import com.tarasantoniuk.finance.core.common.TestDataCleanerCore;
 import com.tarasantoniuk.finance.core.common.TestDataFactoryCore;
+import com.tarasantoniuk.finance.core.contract.entity.Contract;
 import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
 import com.tarasantoniuk.finance.core.country.entity.Country;
 import com.tarasantoniuk.finance.core.currency.entity.Currency;
@@ -96,12 +97,33 @@ class SettlementControllerIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void balances_AsUser_ShouldBreakDownOwnOrganizationByContract() throws Exception {
+        perform(get("/api/settlements/balances"), UserRole.USER, ownOrganization)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].organizationId").value(ownOrganization.getId()))
+                .andExpect(jsonPath("$[0].balance").value(1000.0))
+                .andExpect(jsonPath("$[0].contracts.length()").value(1))
+                .andExpect(jsonPath("$[0].contracts[0].contractType").value("SUPPLIER"))
+                .andExpect(jsonPath("$[0].contracts[0].documents[0].documentType").value("PurchaseInvoice"));
+    }
+
+    @Test
+    void balances_AsUserForAnotherOrganization_ShouldReturn403() throws Exception {
+        perform(get("/api/settlements/balances").param("organizationId", otherOrganization.getId().toString()),
+                UserRole.USER, ownOrganization)
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void payables_WithoutToken_ShouldReturn401() throws Exception {
         mockMvc.perform(get("/api/settlements/payables")).andExpect(status().isUnauthorized());
     }
 
     private void invoice(Organization organization, Currency currency, long id, String amount) {
-        settlementService.postInvoice(new SettlementKey(organization.getId(), supplier.getId(), currency.getId()),
+        Contract contract = factoryCore.createSupplierContract(organization, supplier);
+        settlementService.postInvoice(new SettlementKey(organization.getId(), supplier.getId(), contract.getId(),
+                        currency.getId()),
                 new DocumentRef("PurchaseInvoice", id), LocalDateTime.now(), LocalDate.now().plusDays(30),
                 new BigDecimal(amount));
     }

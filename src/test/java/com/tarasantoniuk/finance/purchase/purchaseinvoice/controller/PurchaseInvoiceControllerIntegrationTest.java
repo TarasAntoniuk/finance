@@ -3,6 +3,8 @@ package com.tarasantoniuk.finance.purchase.purchaseinvoice.controller;
 import com.tarasantoniuk.finance.common.BaseIntegrationTest;
 import com.tarasantoniuk.finance.core.common.TestDataCleanerCore;
 import com.tarasantoniuk.finance.core.common.TestDataFactoryCore;
+import com.tarasantoniuk.finance.core.contract.entity.Contract;
+import com.tarasantoniuk.finance.core.contract.enums.ContractType;
 import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
 import com.tarasantoniuk.finance.core.country.entity.Country;
 import com.tarasantoniuk.finance.core.currency.entity.Currency;
@@ -61,6 +63,7 @@ class PurchaseInvoiceControllerIntegrationTest extends BaseIntegrationTest {
     private Organization otherOrganization;
     private Counterparty supplier;
     private Counterparty customer;
+    private Contract contract;
     private Currency currency;
     private Item consulting;
     private Item licence;
@@ -74,6 +77,7 @@ class PurchaseInvoiceControllerIntegrationTest extends BaseIntegrationTest {
         otherOrganization = factoryCore.createOrganization("Other LLC", "UA200", country);
         supplier = factoryCore.createSupplierCounterparty();
         customer = factoryCore.createCustomerCounterparty();
+        contract = factoryCore.createSupplierContract(organization, supplier);
         consulting = item("CONS-H", "HUR", VatCategory.S, "20.00");
         licence = item("LIC-EXEMPT", "ANN", VatCategory.E, "0.00");
     }
@@ -127,6 +131,37 @@ class PurchaseInvoiceControllerIntegrationTest extends BaseIntegrationTest {
             asUser(post("/api/purchase-invoices").contentType(MediaType.APPLICATION_JSON).content(body))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.message").value(containsString("is a customer")));
+        }
+
+        @Test
+        void create_WithoutContract_ShouldReturn400() throws Exception {
+            String body = invoiceJson("INV-1", line(consulting, "1", "10.00"))
+                    .replace("\"contractId\":" + contract.getId() + ",", "");
+
+            asUser(post("/api/purchase-invoices").contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest());
+        }
+
+        @Test
+        void create_WithCustomerContract_ShouldReturn400() throws Exception {
+            Contract customerContract = factoryCore.createContract(organization, supplier, ContractType.CUSTOMER);
+            String body = invoiceJson("INV-1", line(consulting, "1", "10.00"))
+                    .replace("\"contractId\":" + contract.getId(), "\"contractId\":" + customerContract.getId());
+
+            asUser(post("/api/purchase-invoices").contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(containsString("SUPPLIER is required")));
+        }
+
+        @Test
+        void create_WithContractOfAnotherOrganization_ShouldReturn400() throws Exception {
+            Contract foreignContract = factoryCore.createSupplierContract(otherOrganization, supplier);
+            String body = invoiceJson("INV-1", line(consulting, "1", "10.00"))
+                    .replace("\"contractId\":" + contract.getId(), "\"contractId\":" + foreignContract.getId());
+
+            asUser(post("/api/purchase-invoices").contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(containsString("another organization")));
         }
 
         @Test
@@ -297,9 +332,9 @@ class PurchaseInvoiceControllerIntegrationTest extends BaseIntegrationTest {
 
     private String invoiceJson(String number, String... lines) {
         return """
-                {"supplierId":%d,"supplierInvoiceNumber":"%s","issueDate":"%s","dueDate":"%s",
+                {"supplierId":%d,"contractId":%d,"supplierInvoiceNumber":"%s","issueDate":"%s","dueDate":"%s",
                  "currencyId":%d,"lines":[%s]}
-                """.formatted(supplier.getId(), number, LocalDate.now(), LocalDate.now().plusDays(30),
+                """.formatted(supplier.getId(), contract.getId(), number, LocalDate.now(), LocalDate.now().plusDays(30),
                 currency.getId(), String.join(",", lines));
     }
 
@@ -319,7 +354,7 @@ class PurchaseInvoiceControllerIntegrationTest extends BaseIntegrationTest {
     }
 
     private SettlementKey key() {
-        return new SettlementKey(organization.getId(), supplier.getId(), currency.getId());
+        return new SettlementKey(organization.getId(), supplier.getId(), contract.getId(), currency.getId());
     }
 
     private ResultActions asUser(MockHttpServletRequestBuilder request) throws Exception {

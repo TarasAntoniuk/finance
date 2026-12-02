@@ -16,6 +16,8 @@ import com.tarasantoniuk.finance.common.document.exception.InvalidDocumentStatus
 import com.tarasantoniuk.finance.common.dto.PageResponse;
 import com.tarasantoniuk.finance.common.exception.ResourceAlreadyExistsException;
 import com.tarasantoniuk.finance.common.exception.ResourceNotFoundException;
+import com.tarasantoniuk.finance.core.contract.entity.Contract;
+import com.tarasantoniuk.finance.core.contract.service.ContractService;
 import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
 import com.tarasantoniuk.finance.core.counterparty.repository.CounterpartyRepository;
 import com.tarasantoniuk.finance.core.currency.entity.Currency;
@@ -55,6 +57,8 @@ import org.junit.jupiter.api.Nested;
 @ExtendWith(MockitoExtension.class)
 class BankReceiptServiceTest {
 
+    private static final long CONTRACT_ID = 3L;
+
     @Mock
     private BankReceiptRepository bankReceiptRepository;
 
@@ -84,6 +88,9 @@ class BankReceiptServiceTest {
 
     @Mock
     private SettlementService settlementService;
+
+    @Mock
+    private ContractService contractService;
 
     @InjectMocks
     private BankReceiptService bankReceiptService;
@@ -400,6 +407,7 @@ class BankReceiptServiceTest {
     @DisplayName("Should post a supplier refund to counterparty settlements")
     void shouldPostSupplierRefundToSettlements() {
         receipt.setReceiptType(ReceiptType.SUPPLIER_REFUND);
+        receipt.setContract(contractWithId(CONTRACT_ID));
         stubPostableReceipt();
         when(bankReceiptRepository.save(any(BankReceipt.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
@@ -408,7 +416,7 @@ class BankReceiptServiceTest {
         bankReceiptService.post(receipt.getId());
 
         verify(settlementService).postRefund(
-                new SettlementKey(1L, 1L, 1L),
+                new SettlementKey(1L, 1L, CONTRACT_ID, 1L),
                 new DocumentRef(SettlementDocumentTypes.BANK_RECEIPT, receipt.getId()),
                 receipt.getTransactionDateTime(),
                 receipt.getAmount());
@@ -419,6 +427,7 @@ class BankReceiptServiceTest {
     @DisplayName("Should keep a supplier refund in DRAFT when settlements refuse it")
     void shouldNotPostSupplierRefundRefusedBySettlements() {
         receipt.setReceiptType(ReceiptType.SUPPLIER_REFUND);
+        receipt.setContract(contractWithId(CONTRACT_ID));
         stubPostableReceipt();
         doThrow(new SettlementConflictException("no prepayment"))
                 .when(settlementService).postRefund(any(), any(), any(), any());
@@ -426,6 +435,12 @@ class BankReceiptServiceTest {
         assertThrows(SettlementConflictException.class, () -> bankReceiptService.post(receipt.getId()));
 
         verify(bankReceiptRepository, never()).save(any(BankReceipt.class));
+    }
+
+    private static Contract contractWithId(long id) {
+        Contract contract = new Contract();
+        contract.setId(id);
+        return contract;
     }
 
     private void stubPostableReceipt() {

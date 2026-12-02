@@ -21,11 +21,12 @@ public interface SettlementOpenItemRepository extends JpaRepository<SettlementOp
     @Query("""
             SELECT o FROM SettlementOpenItem o
             WHERE o.organization.id = :organizationId AND o.counterparty.id = :counterpartyId
-              AND o.currency.id = :currencyId AND o.openAmount > 0
+              AND o.contract.id = :contractId AND o.currency.id = :currencyId AND o.openAmount > 0
             ORDER BY o.dueDate ASC NULLS LAST, o.documentDate ASC, o.id ASC
             """)
     List<SettlementOpenItem> findUnpaid(@Param("organizationId") Long organizationId,
                                                  @Param("counterpartyId") Long counterpartyId,
+                                                 @Param("contractId") Long contractId,
                                                  @Param("currencyId") Long currencyId);
 
     /**
@@ -34,11 +35,12 @@ public interface SettlementOpenItemRepository extends JpaRepository<SettlementOp
     @Query("""
             SELECT o FROM SettlementOpenItem o
             WHERE o.organization.id = :organizationId AND o.counterparty.id = :counterpartyId
-              AND o.currency.id = :currencyId AND o.openAmount < 0
+              AND o.contract.id = :contractId AND o.currency.id = :currencyId AND o.openAmount < 0
             ORDER BY o.documentDate ASC, o.id ASC
             """)
     List<SettlementOpenItem> findPrepayments(@Param("organizationId") Long organizationId,
                                                       @Param("counterpartyId") Long counterpartyId,
+                                                      @Param("contractId") Long contractId,
                                                       @Param("currencyId") Long currencyId);
 
     @Query("""
@@ -58,10 +60,27 @@ public interface SettlementOpenItemRepository extends JpaRepository<SettlementOp
     @Query("""
             SELECT o FROM SettlementOpenItem o
             JOIN FETCH o.currency
+            JOIN FETCH o.contract
             WHERE o.counterparty.id = :counterpartyId
               AND (:organizationId IS NULL OR o.organization.id = :organizationId)
             ORDER BY o.dueDate ASC NULLS LAST, o.documentDate ASC, o.id ASC
             """)
     List<SettlementOpenItem> findOpenItems(@Param("organizationId") Long organizationId,
                                            @Param("counterpartyId") Long counterpartyId);
+
+    /**
+     * Open items for the balance tree, grouped in memory by counterparty, contract and document.
+     */
+    @Query("""
+            SELECT o FROM SettlementOpenItem o
+            JOIN FETCH o.counterparty
+            JOIN FETCH o.contract
+            JOIN FETCH o.currency
+            WHERE (:organizationId IS NULL OR o.organization.id = :organizationId)
+              AND (:counterpartyId IS NULL OR o.counterparty.id = :counterpartyId)
+            ORDER BY o.counterparty.name, o.counterparty.id, o.currency.code, o.contract.number, o.contract.id,
+                     o.dueDate ASC NULLS LAST, o.documentDate ASC, o.id ASC
+            """)
+    List<SettlementOpenItem> findForBalances(@Param("organizationId") Long organizationId,
+                                             @Param("counterpartyId") Long counterpartyId);
 }

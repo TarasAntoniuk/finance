@@ -371,7 +371,7 @@ Header and line fields are named after EN 16931 business terms (BT-1 supplier in
 
 Two tables and no background jobs:
 
-- **`counterparty_settlement_movements`** — append-only. Key: organization, counterparty, currency, plus the settlement document (the invoice, or the payment itself for a prepayment). Positive amount: owed more; negative: owed less. Reversal writes storno rows with the negated amount. Any balance is a plain `SUM(amount)`.
+- **`counterparty_settlement_movements`** — append-only. Key: organization, counterparty, contract, currency, plus the settlement document (the invoice, or the payment itself for a prepayment). Positive amount: owed more; negative: owed less. Reversal writes storno rows with the negated amount. Any balance is a plain `SUM(amount)`.
 - **`counterparty_settlement_open_items`** — current open amount per settlement document, updated in the same transaction. A row exists only while the amount is not zero, so the table holds exactly the unpaid invoices and unused prepayments.
 
 Reports read only the open items, so their cost does not grow with history. Every write first locks the counterparty row, which serialises all postings for one counterparty. Lock order across the system: document → bank account → counterparty.
@@ -380,7 +380,9 @@ Reports read only the open items, so their cost does not grow with history. Ever
 
 **Supplier refunds.** A `SUPPLIER_REFUND` receipt returns money the organization paid in advance. It closes the supplier's unused prepayments, oldest first. Money a supplier sends without a prepayment (a discount or a return after the invoice was paid) needs a credit note to reduce the debt first. Credit notes do not exist yet, so such a refund is refused with 409 instead of opening a false "we owe" balance. Plain `REFUND` (insurer, tax office, bank) stays outside settlements.
 
-**Not yet:** contracts as an extra key column, purchase credit notes, ageing buckets, Peppol/UBL import.
+**Contracts.** Every document that writes settlements references a contract of its organization and counterparty. A contract is typed: `SUPPLIER` for purchases, supplier payments and refunds; `CUSTOMER` for sales (next step). Allocation, prepayment offsets and refunds stay within one contract. `GET /api/settlements/balances` shows the counterparty's net balance, then each contract's balance, then its open documents. Documents entered before contracts were moved by migration V4 to a `SUPPLIER` contract "MAIN" per organization and counterparty.
+
+**Not yet:** sales invoices and receivables, purchase credit notes, ageing buckets, Peppol/UBL import.
 
 ## Design Decisions
 
@@ -439,6 +441,7 @@ Flyway owns the schema: versioned SQL scripts in `src/main/resources/db/migratio
 
 **Core, Purchase and Settlement Modules:**
 - `items` — catalog
+- `contracts` — contracts with suppliers and customers, per organization
 - `purchase_invoices`, `purchase_invoice_lines` — purchase documents
 - `bank_payment_allocations` — explicit invoice allocations of supplier payments
 - `counterparty_settlement_movements` — append-only settlement records
@@ -460,8 +463,8 @@ As declared on the entities:
 - `security_audit_entries` — `action`; `email`; `occurred_at`
 - `items` — unique `code`; `(name, id)`
 - `purchase_invoices` — unique `(organization_id, supplier_id, supplier_invoice_number)`; `(organization_id, transaction_date_time)`; `supplier_id`
-- `counterparty_settlement_movements` — `(settlement_document_type, settlement_document_id)`; `(source_document_type, source_document_id)`; `(organization_id, counterparty_id, currency_id, movement_date_time)`
-- `counterparty_settlement_open_items` — unique `(settlement_document_type, settlement_document_id)`; `(organization_id, counterparty_id, currency_id, due_date)`
+- `counterparty_settlement_movements` — `(settlement_document_type, settlement_document_id)`; `(source_document_type, source_document_id)`; `(organization_id, counterparty_id, contract_id, currency_id, movement_date_time)`
+- `counterparty_settlement_open_items` — unique `(settlement_document_type, settlement_document_id)`; `(organization_id, counterparty_id, contract_id, currency_id, due_date)`
 
 Known gap: there is no `organization_id` index on receipts and payments although every scoped list filters by it.
 

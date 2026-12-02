@@ -12,6 +12,7 @@ import com.tarasantoniuk.finance.common.BaseIntegrationTest;
 import com.tarasantoniuk.finance.common.TestDataCleaner;
 import com.tarasantoniuk.finance.common.document.enums.DocumentStatus;
 import com.tarasantoniuk.finance.core.common.TestDataFactoryCore;
+import com.tarasantoniuk.finance.core.contract.entity.Contract;
 import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
 import com.tarasantoniuk.finance.core.country.entity.Country;
 import com.tarasantoniuk.finance.core.currency.entity.Currency;
@@ -56,6 +57,7 @@ class BankPaymentControllerIntegrationTest extends BaseIntegrationTest {
     private Organization organization;
     private Currency currency;
     private Counterparty counterparty;
+    private Contract contract;
     private Bank bank;
     private BankAccount bankAccount;
     private BankAccount counterpartyBankAccount;
@@ -69,6 +71,7 @@ class BankPaymentControllerIntegrationTest extends BaseIntegrationTest {
         organization = coreFactory.createDefaultOrganization(country);
         currency = coreFactory.createUAH();
         counterparty = coreFactory.createCustomerCounterparty();
+        contract = coreFactory.createSupplierContract(organization, counterparty);
 
         // Create banking entities
         bank = bankingFactory.createPrivatBank(country);
@@ -101,6 +104,7 @@ class BankPaymentControllerIntegrationTest extends BaseIntegrationTest {
         requestDto.setAmount(new BigDecimal("10000.00"));
         requestDto.setAccountId(bankAccount.getId());
         requestDto.setCounterpartyId(counterparty.getId());
+        requestDto.setContractId(contract.getId());
         requestDto.setCounterpartyBankAccountId(counterpartyBankAccount.getId());
         requestDto.setCurrencyId(currency.getId());
         requestDto.setOrganizationId(organization.getId());
@@ -128,6 +132,7 @@ class BankPaymentControllerIntegrationTest extends BaseIntegrationTest {
         requestDto.setAmount(new BigDecimal("5000.00"));
         requestDto.setAccountId(bankAccount.getId());
         requestDto.setCounterpartyId(counterparty.getId());
+        requestDto.setContractId(contract.getId());
         requestDto.setCurrencyId(currency.getId());
         requestDto.setOrganizationId(organization.getId());
         requestDto.setDescription("Payment without counterparty account");
@@ -158,6 +163,7 @@ class BankPaymentControllerIntegrationTest extends BaseIntegrationTest {
         requestDto.setPaymentType(PaymentType.SUPPLIER_PAYMENT);
         requestDto.setAccountId(bankAccount.getId());
         requestDto.setCounterpartyId(counterparty.getId());
+        requestDto.setContractId(contract.getId());
         requestDto.setCurrencyId(currency.getId());
         requestDto.setOrganizationId(organization.getId());
 
@@ -175,6 +181,7 @@ class BankPaymentControllerIntegrationTest extends BaseIntegrationTest {
         requestDto.setAmount(BigDecimal.ZERO);
         requestDto.setAccountId(bankAccount.getId());
         requestDto.setCounterpartyId(counterparty.getId());
+        requestDto.setContractId(contract.getId());
         requestDto.setCurrencyId(currency.getId());
         requestDto.setOrganizationId(organization.getId());
 
@@ -192,6 +199,7 @@ class BankPaymentControllerIntegrationTest extends BaseIntegrationTest {
         requestDto.setAmount(new BigDecimal("-100.00"));
         requestDto.setAccountId(bankAccount.getId());
         requestDto.setCounterpartyId(counterparty.getId());
+        requestDto.setContractId(contract.getId());
         requestDto.setCurrencyId(currency.getId());
         requestDto.setOrganizationId(organization.getId());
 
@@ -214,6 +222,7 @@ class BankPaymentControllerIntegrationTest extends BaseIntegrationTest {
         requestDto.setAmount(new BigDecimal("1000.00"));
         requestDto.setAccountId(bankAccount.getId());
         requestDto.setCounterpartyId(counterparty.getId());
+        requestDto.setContractId(contract.getId());
         requestDto.setCurrencyId(currency.getId());
         requestDto.setOrganizationId(organization.getId());
         requestDto.setExternalTransactionId("EXT-DUPLICATE");
@@ -232,6 +241,7 @@ class BankPaymentControllerIntegrationTest extends BaseIntegrationTest {
         requestDto.setAmount(new BigDecimal("1000.00"));
         requestDto.setAccountId(99999L);
         requestDto.setCounterpartyId(counterparty.getId());
+        requestDto.setContractId(contract.getId());
         requestDto.setCurrencyId(currency.getId());
         requestDto.setOrganizationId(organization.getId());
 
@@ -266,6 +276,7 @@ class BankPaymentControllerIntegrationTest extends BaseIntegrationTest {
         requestDto.setAmount(new BigDecimal("1000.00"));
         requestDto.setAccountId(bankAccount.getId());
         requestDto.setCounterpartyId(counterparty.getId());
+        requestDto.setContractId(contract.getId());
         requestDto.setCurrencyId(99999L);
         requestDto.setOrganizationId(organization.getId());
 
@@ -283,6 +294,7 @@ class BankPaymentControllerIntegrationTest extends BaseIntegrationTest {
         requestDto.setAmount(new BigDecimal("1000.00"));
         requestDto.setAccountId(bankAccount.getId());
         requestDto.setCounterpartyId(counterparty.getId());
+        requestDto.setContractId(contract.getId());
         requestDto.setCurrencyId(currency.getId());
         requestDto.setOrganizationId(99999L);
 
@@ -321,6 +333,7 @@ class BankPaymentControllerIntegrationTest extends BaseIntegrationTest {
         requestDto.setAmount(new BigDecimal("15000.00"));
         requestDto.setAccountId(bankAccount.getId());
         requestDto.setCounterpartyId(counterparty.getId());
+        requestDto.setContractId(contract.getId());
         requestDto.setCurrencyId(currency.getId());
         requestDto.setOrganizationId(organization.getId());
         requestDto.setDescription("Updated payment");
@@ -343,6 +356,7 @@ class BankPaymentControllerIntegrationTest extends BaseIntegrationTest {
         requestDto.setAmount(new BigDecimal("1000.00"));
         requestDto.setAccountId(bankAccount.getId());
         requestDto.setCounterpartyId(counterparty.getId());
+        requestDto.setContractId(contract.getId());
         requestDto.setCurrencyId(currency.getId());
         requestDto.setOrganizationId(organization.getId());
 
@@ -364,6 +378,7 @@ class BankPaymentControllerIntegrationTest extends BaseIntegrationTest {
         requestDto.setAmount(new BigDecimal("1000.00"));
         requestDto.setAccountId(bankAccount.getId());
         requestDto.setCounterpartyId(counterparty.getId());
+        requestDto.setContractId(contract.getId());
         requestDto.setCurrencyId(currency.getId());
         requestDto.setOrganizationId(organization.getId());
 

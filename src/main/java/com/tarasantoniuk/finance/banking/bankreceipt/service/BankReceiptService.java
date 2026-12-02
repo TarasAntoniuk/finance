@@ -15,6 +15,8 @@ import com.tarasantoniuk.finance.common.dto.PageMetadata;
 import com.tarasantoniuk.finance.common.dto.PageResponse;
 import com.tarasantoniuk.finance.common.exception.ResourceAlreadyExistsException;
 import com.tarasantoniuk.finance.common.exception.ResourceNotFoundException;
+import com.tarasantoniuk.finance.core.contract.enums.ContractType;
+import com.tarasantoniuk.finance.core.contract.service.ContractService;
 import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
 import com.tarasantoniuk.finance.core.counterparty.repository.CounterpartyRepository;
 import com.tarasantoniuk.finance.core.currency.entity.Currency;
@@ -49,6 +51,7 @@ public class BankReceiptService {
     private final BankAccountBalanceService balanceService;
     private final OrganizationSecurityContext orgContext;
     private final SettlementService settlementService;
+    private final ContractService contractService;
 
     public BankReceiptService(
             BankReceiptRepository bankReceiptRepository,
@@ -60,7 +63,8 @@ public class BankReceiptService {
             BankAccountTransactionService transactionService,
             BankAccountBalanceService balanceService,
             OrganizationSecurityContext orgContext,
-            SettlementService settlementService) {
+            SettlementService settlementService,
+            ContractService contractService) {
         this.bankReceiptRepository = bankReceiptRepository;
         this.bankReceiptMapper = bankReceiptMapper;
         this.bankAccountRepository = bankAccountRepository;
@@ -71,6 +75,7 @@ public class BankReceiptService {
         this.balanceService = balanceService;
         this.orgContext = orgContext;
         this.settlementService = settlementService;
+        this.contractService = contractService;
     }
 
     /**
@@ -354,11 +359,15 @@ public class BankReceiptService {
                         "Organization not found with id: " + requestDto.getOrganizationId()
                 ));
         receipt.setOrganization(organization);
+
+        receipt.setContract(contractService.resolveForSettlement(requestDto.getReceiptType().settlesSupplierDebt(),
+                requestDto.getContractId(), organization.getId(), requestDto.getCounterpartyId(),
+                ContractType.SUPPLIER, requestDto.getCurrencyId()));
     }
 
     private static SettlementKey settlementKey(BankReceipt receipt) {
         return new SettlementKey(receipt.getOrganization().getId(), receipt.getCounterparty().getId(),
-                receipt.getCurrency().getId());
+                receipt.getContract().getId(), receipt.getCurrency().getId());
     }
 
     private static DocumentRef settlementRef(BankReceipt receipt) {

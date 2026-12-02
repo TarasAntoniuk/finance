@@ -1,6 +1,7 @@
 package com.tarasantoniuk.finance.settlement.service;
 
 import com.tarasantoniuk.finance.common.exception.ResourceNotFoundException;
+import com.tarasantoniuk.finance.core.contract.repository.ContractRepository;
 import com.tarasantoniuk.finance.core.counterparty.repository.CounterpartyRepository;
 import com.tarasantoniuk.finance.core.currency.repository.CurrencyRepository;
 import com.tarasantoniuk.finance.core.organization.repository.OrganizationRepository;
@@ -26,7 +27,8 @@ import java.util.stream.Collectors;
 
 /**
  * Writes counterparty settlements. Called by the services of documents that change what is owed:
- * purchase invoices (we owe more), supplier payments (we owe less).
+ * purchase invoices (we owe more), supplier payments (we owe less), supplier refunds (prepayment returned).
+ * Every posting is kept per contract: allocation and offsets never cross contracts.
  * <p>
  * Every write locks the counterparty row first, so postings for one counterparty are serialised.
  * Movements are append-only; reversal writes storno rows. Open items are kept in step in the
@@ -39,17 +41,20 @@ public class SettlementService {
     private final SettlementMovementRepository movementRepository;
     private final SettlementOpenItemRepository openItemRepository;
     private final CounterpartyRepository counterpartyRepository;
+    private final ContractRepository contractRepository;
     private final OrganizationRepository organizationRepository;
     private final CurrencyRepository currencyRepository;
 
     public SettlementService(SettlementMovementRepository movementRepository,
                              SettlementOpenItemRepository openItemRepository,
                              CounterpartyRepository counterpartyRepository,
+                             ContractRepository contractRepository,
                              OrganizationRepository organizationRepository,
                              CurrencyRepository currencyRepository) {
         this.movementRepository = movementRepository;
         this.openItemRepository = openItemRepository;
         this.counterpartyRepository = counterpartyRepository;
+        this.contractRepository = contractRepository;
         this.organizationRepository = organizationRepository;
         this.currencyRepository = currencyRepository;
     }
@@ -97,7 +102,7 @@ public class SettlementService {
         lockCounterparty(key.counterpartyId());
 
         List<SettlementOpenItem> prepayments = openItemRepository.findPrepayments(
-                key.organizationId(), key.counterpartyId(), key.currencyId());
+                key.organizationId(), key.counterpartyId(), key.contractId(), key.currencyId());
         ensureRefundCovered(refund, amount, prepayments);
 
         BigDecimal remaining = amount;
@@ -139,7 +144,7 @@ public class SettlementService {
                                            LocalDateTime dateTime, BigDecimal amount) {
         BigDecimal remaining = amount;
         for (SettlementOpenItem invoice : openItemRepository.findUnpaid(
-                key.organizationId(), key.counterpartyId(), key.currencyId())) {
+                key.organizationId(), key.counterpartyId(), key.contractId(), key.currencyId())) {
             if (remaining.signum() == 0) {
                 break;
             }
@@ -175,7 +180,7 @@ public class SettlementService {
                         document.type() + " #" + document.id() + " has no unpaid amount"));
         if (!belongsTo(invoice, key)) {
             throw new SettlementAllocationException(document.type() + " #" + document.id()
-                    + " belongs to another organization, counterparty or currency");
+                    + " belongs to another organization, counterparty, contract or currency");
         }
         if (allocation.amount().compareTo(invoice.getOpenAmount()) > 0) {
             throw new SettlementAllocationException("Allocation " + allocation.amount() + " exceeds the unpaid "
@@ -188,7 +193,7 @@ public class SettlementService {
                                    LocalDateTime dateTime, BigDecimal invoiceAmount) {
         BigDecimal remaining = invoiceAmount;
         for (SettlementOpenItem prepayment : openItemRepository.findPrepayments(
-                key.organizationId(), key.counterpartyId(), key.currencyId())) {
+                key.organizationId(), key.counterpartyId(), key.contractId(), key.currencyId())) {
             if (remaining.signum() == 0) {
                 break;
             }
@@ -221,7 +226,7 @@ public class SettlementService {
 
     private void writeStorno(SettlementMovement original) {
         SettlementKey key = new SettlementKey(original.getOrganization().getId(),
-                original.getCounterparty().getId(), original.getCurrency().getId());
+                original.getCounterparty().getId(), original.getContract().getId(), original.getCurrency().getId());
         SettlementDocument document = new SettlementDocument(
                 new DocumentRef(original.getSettlementDocumentType(), original.getSettlementDocumentId()),
                 original.getSettlementDocumentDate(), original.getSettlementDueDate());
@@ -234,6 +239,7 @@ public class SettlementService {
         SettlementMovement movement = new SettlementMovement();
         movement.setOrganization(organizationRepository.getReferenceById(key.organizationId()));
         movement.setCounterparty(counterpartyRepository.getReferenceById(key.counterpartyId()));
+        movement.setContract(contractRepository.getReferenceById(key.contractId()));
         movement.setCurrency(currencyRepository.getReferenceById(key.currencyId()));
         movement.setSettlementDocumentType(document.ref().type());
         movement.setSettlementDocumentId(document.ref().id());
@@ -268,6 +274,7 @@ public class SettlementService {
         SettlementOpenItem item = new SettlementOpenItem();
         item.setOrganization(organizationRepository.getReferenceById(key.organizationId()));
         item.setCounterparty(counterpartyRepository.getReferenceById(key.counterpartyId()));
+        item.setContract(contractRepository.getReferenceById(key.contractId()));
         item.setCurrency(currencyRepository.getReferenceById(key.currencyId()));
         item.setSettlementDocumentType(document.ref().type());
         item.setSettlementDocumentId(document.ref().id());
@@ -285,6 +292,7 @@ public class SettlementService {
     private static boolean belongsTo(SettlementOpenItem item, SettlementKey key) {
         return item.getOrganization().getId().equals(key.organizationId())
                 && item.getCounterparty().getId().equals(key.counterpartyId())
+                && item.getContract().getId().equals(key.contractId())
                 && item.getCurrency().getId().equals(key.currencyId());
     }
 

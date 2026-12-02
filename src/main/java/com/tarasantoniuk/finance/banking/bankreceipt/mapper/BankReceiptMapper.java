@@ -32,6 +32,8 @@ public interface BankReceiptMapper {
     /**
      * Convert entity to response DTO
      */
+    @Mapping(target = "contractId", source = "contract.id")
+    @Mapping(target = "contractNumber", source = "contract.number")
     BankReceiptResponseDto toResponseDto(BankReceipt entity);
 
     /**

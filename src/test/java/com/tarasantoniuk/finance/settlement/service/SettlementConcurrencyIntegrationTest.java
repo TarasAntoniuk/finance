@@ -3,6 +3,7 @@ package com.tarasantoniuk.finance.settlement.service;
 import com.tarasantoniuk.finance.common.BaseIntegrationTest;
 import com.tarasantoniuk.finance.core.common.TestDataCleanerCore;
 import com.tarasantoniuk.finance.core.common.TestDataFactoryCore;
+import com.tarasantoniuk.finance.core.contract.entity.Contract;
 import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
 import com.tarasantoniuk.finance.core.currency.entity.Currency;
 import com.tarasantoniuk.finance.core.organization.entity.Organization;
@@ -54,7 +55,8 @@ class SettlementConcurrencyIntegrationTest extends BaseIntegrationTest {
         Currency currency = factoryCore.createUAH();
         Organization organization = factoryCore.createDefaultOrganization(factoryCore.createUkraine());
         Counterparty supplier = factoryCore.createSupplierCounterparty();
-        key = new SettlementKey(organization.getId(), supplier.getId(), currency.getId());
+        Contract contract = factoryCore.createSupplierContract(organization, supplier);
+        key = new SettlementKey(organization.getId(), supplier.getId(), contract.getId(), currency.getId());
     }
 
     @AfterEach

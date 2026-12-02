@@ -5,6 +5,8 @@ import com.tarasantoniuk.finance.common.document.exception.InvalidDocumentStatus
 import com.tarasantoniuk.finance.common.dto.PageResponse;
 import com.tarasantoniuk.finance.common.exception.ResourceNotFoundException;
 import com.tarasantoniuk.finance.common.exception.ValidationException;
+import com.tarasantoniuk.finance.core.contract.enums.ContractType;
+import com.tarasantoniuk.finance.core.contract.service.ContractService;
 import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
 import com.tarasantoniuk.finance.core.counterparty.repository.CounterpartyRepository;
 import com.tarasantoniuk.finance.core.currency.repository.CurrencyRepository;
@@ -51,6 +53,7 @@ public class PurchaseInvoiceService {
     private final ItemRepository itemRepository;
     private final OrganizationRepository organizationRepository;
     private final SettlementService settlementService;
+    private final ContractService contractService;
     private final OrganizationSecurityContext orgContext;
     private final PurchaseInvoiceMapper mapper;
 
@@ -60,6 +63,7 @@ public class PurchaseInvoiceService {
                                   ItemRepository itemRepository,
                                   OrganizationRepository organizationRepository,
                                   SettlementService settlementService,
+                                  ContractService contractService,
                                   OrganizationSecurityContext orgContext,
                                   PurchaseInvoiceMapper mapper) {
         this.invoiceRepository = invoiceRepository;
@@ -68,6 +72,7 @@ public class PurchaseInvoiceService {
         this.itemRepository = itemRepository;
         this.organizationRepository = organizationRepository;
         this.settlementService = settlementService;
+        this.contractService = contractService;
         this.orgContext = orgContext;
         this.mapper = mapper;
     }
@@ -148,6 +153,8 @@ public class PurchaseInvoiceService {
         invoice.setSupplier(findSupplier(request.supplierId()));
         invoice.setCurrency(currencyRepository.findById(request.currencyId())
                 .orElseThrow(() -> new ResourceNotFoundException("Currency", "id", request.currencyId())));
+        invoice.setContract(contractService.requireUsable(request.contractId(), organizationId,
+                request.supplierId(), ContractType.SUPPLIER, request.currencyId()));
         invoice.setSupplierInvoiceNumber(request.supplierInvoiceNumber());
         invoice.setIssueDate(request.issueDate());
         invoice.setDueDate(request.dueDate());
@@ -224,7 +231,7 @@ public class PurchaseInvoiceService {
 
     private static SettlementKey settlementKey(PurchaseInvoice invoice) {
         return new SettlementKey(invoice.getOrganization().getId(), invoice.getSupplier().getId(),
-                invoice.getCurrency().getId());
+                invoice.getContract().getId(), invoice.getCurrency().getId());
     }
 
     private static DocumentRef documentRef(PurchaseInvoice invoice) {

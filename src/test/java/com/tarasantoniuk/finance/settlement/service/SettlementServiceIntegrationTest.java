@@ -3,10 +3,12 @@ package com.tarasantoniuk.finance.settlement.service;
 import com.tarasantoniuk.finance.common.BaseIntegrationTest;
 import com.tarasantoniuk.finance.core.common.TestDataCleanerCore;
 import com.tarasantoniuk.finance.core.common.TestDataFactoryCore;
+import com.tarasantoniuk.finance.core.contract.entity.Contract;
 import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
 import com.tarasantoniuk.finance.core.country.entity.Country;
 import com.tarasantoniuk.finance.core.currency.entity.Currency;
 import com.tarasantoniuk.finance.core.organization.entity.Organization;
+import com.tarasantoniuk.finance.settlement.dto.CounterpartyBalance;
 import com.tarasantoniuk.finance.settlement.dto.CounterpartyPayable;
 import com.tarasantoniuk.finance.settlement.dto.OpenItemResponse;
 import com.tarasantoniuk.finance.settlement.exception.SettlementAllocationException;
@@ -48,6 +50,7 @@ class SettlementServiceIntegrationTest extends BaseIntegrationTest {
     private Counterparty supplier;
     private Organization organization;
     private Currency currency;
+    private Contract contract;
 
     @BeforeEach
     void setUp() {
@@ -56,7 +59,8 @@ class SettlementServiceIntegrationTest extends BaseIntegrationTest {
         currency = factoryCore.createUAH();
         organization = factoryCore.createDefaultOrganization(country);
         supplier = factoryCore.createSupplierCounterparty();
-        key = new SettlementKey(organization.getId(), supplier.getId(), currency.getId());
+        contract = factoryCore.createSupplierContract(organization, supplier);
+        key = new SettlementKey(organization.getId(), supplier.getId(), contract.getId(), currency.getId());
     }
 
     @Nested
@@ -198,13 +202,28 @@ class SettlementServiceIntegrationTest extends BaseIntegrationTest {
         void allocationToAnotherSuppliersInvoiceIsRejected() {
             Counterparty other = factoryCore.createCounterparty("Other Supplier", "SUP-OTHER",
                     Counterparty.CounterpartyType.SUPPLIER);
-            SettlementKey otherKey = new SettlementKey(organization.getId(), other.getId(), currency.getId());
+            Contract otherContract = factoryCore.createSupplierContract(organization, other);
+            SettlementKey otherKey = new SettlementKey(organization.getId(), other.getId(), otherContract.getId(),
+                    currency.getId());
             settlementService.postInvoice(otherKey, ref(INVOICE, 9), LocalDateTime.now(), LocalDate.now(), new BigDecimal("300.00"));
 
             assertThatThrownBy(() -> payment(1, "100.00",
                     new PaymentAllocation(ref(INVOICE, 9), new BigDecimal("100.00"))))
                     .isInstanceOf(SettlementAllocationException.class)
-                    .hasMessageContaining("another organization, counterparty or currency");
+                    .hasMessageContaining("another organization, counterparty, contract or currency");
+        }
+
+        @Test
+        @DisplayName("A payment cannot settle an invoice of another contract with the same supplier")
+        void allocationToAnotherContractsInvoiceIsRejected() {
+            SettlementKey otherContractKey = otherContractKey();
+            settlementService.postInvoice(otherContractKey, ref(INVOICE, 9), LocalDateTime.now(), LocalDate.now(),
+                    new BigDecimal("300.00"));
+
+            assertThatThrownBy(() -> payment(1, "100.00",
+                    new PaymentAllocation(ref(INVOICE, 9), new BigDecimal("100.00"))))
+                    .isInstanceOf(SettlementAllocationException.class)
+                    .hasMessageContaining("contract");
         }
 
         @Test
@@ -224,7 +243,7 @@ class SettlementServiceIntegrationTest extends BaseIntegrationTest {
 
         @Test
         void unknownCounterpartyIsRejected() {
-            SettlementKey unknown = new SettlementKey(organization.getId(), 999_999L, currency.getId());
+            SettlementKey unknown = new SettlementKey(organization.getId(), 999_999L, contract.getId(), currency.getId());
 
             assertThatThrownBy(() -> settlementService.postInvoice(unknown, ref(INVOICE, 1), LocalDateTime.now(),
                     LocalDate.now(), BigDecimal.TEN))
@@ -299,6 +318,65 @@ class SettlementServiceIntegrationTest extends BaseIntegrationTest {
             invoice(1, "1000.00", 10);
 
             assertThat(balance()).isEqualByComparingTo("1000.00");
+        }
+    }
+
+    @Nested
+    @DisplayName("Contracts")
+    class Contracts {
+
+        @Test
+        @DisplayName("A payment without allocations settles only invoices of its own contract")
+        void automaticAllocationStaysWithinContract() {
+            settlementService.postInvoice(otherContractKey(), ref(INVOICE, 9), LocalDateTime.now(),
+                    LocalDate.now().minusDays(30), new BigDecimal("500.00"));
+            invoice(1, "300.00", 10);
+
+            payment(1, "300.00");
+
+            assertThat(openItems()).singleElement().satisfies(item -> {
+                assertThat(item.documentId()).isEqualTo(9L);
+                assertThat(item.openAmount()).isEqualByComparingTo("500.00");
+            });
+        }
+
+        @Test
+        @DisplayName("An invoice does not consume a prepayment made under another contract")
+        void invoiceIgnoresPrepaymentOfAnotherContract() {
+            payment(1, "500.00");
+
+            settlementService.postInvoice(otherContractKey(), ref(INVOICE, 9), LocalDateTime.now(),
+                    LocalDate.now().plusDays(10), new BigDecimal("300.00"));
+
+            assertThat(openItems()).extracting(OpenItemResponse::openAmount)
+                    .usingElementComparator(BigDecimal::compareTo)
+                    .containsExactlyInAnyOrder(new BigDecimal("-500.00"), new BigDecimal("300.00"));
+        }
+
+        @Test
+        @DisplayName("Balances net the contracts of a counterparty and list their documents")
+        void balancesBreakDownByContractAndDocument() {
+            SettlementKey otherContractKey = otherContractKey();
+            invoice(1, "1000.00", 10);
+            settlementService.postPayment(otherContractKey, ref(PAYMENT, 2), LocalDateTime.now(),
+                    new BigDecimal("400.00"), List.of());
+
+            List<CounterpartyBalance> balances = queryService.getBalances(supplier.getId(), null);
+
+            assertThat(balances).singleElement().satisfies(balance -> {
+                assertThat(balance.balance()).isEqualByComparingTo("600.00");
+                assertThat(balance.contracts()).hasSize(2);
+                assertThat(balance.contracts()).filteredOn(c -> c.contractId().equals(contract.getId()))
+                        .singleElement().satisfies(c -> {
+                            assertThat(c.balance()).isEqualByComparingTo("1000.00");
+                            assertThat(c.documents()).extracting(OpenItemResponse::documentType).containsExactly(INVOICE);
+                        });
+                assertThat(balance.contracts()).filteredOn(c -> c.contractId().equals(otherContractKey.contractId()))
+                        .singleElement().satisfies(c -> {
+                            assertThat(c.balance()).isEqualByComparingTo("-400.00");
+                            assertThat(c.documents()).extracting(OpenItemResponse::documentType).containsExactly(PAYMENT);
+                        });
+            });
         }
     }
 
@@ -424,6 +502,11 @@ class SettlementServiceIntegrationTest extends BaseIntegrationTest {
 
     private void refund(long id, String amount) {
         settlementService.postRefund(key, ref(RECEIPT, id), LocalDateTime.now(), new BigDecimal(amount));
+    }
+
+    private SettlementKey otherContractKey() {
+        Contract otherContract = factoryCore.createSupplierContract(organization, supplier);
+        return new SettlementKey(organization.getId(), supplier.getId(), otherContract.getId(), currency.getId());
     }
 
     private BigDecimal balance() {

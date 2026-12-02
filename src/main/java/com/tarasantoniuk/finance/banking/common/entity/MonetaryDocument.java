@@ -3,6 +3,7 @@ package com.tarasantoniuk.finance.banking.common.entity;
 import com.tarasantoniuk.finance.banking.bankaccount.entity.BankAccount;
 import com.tarasantoniuk.finance.banking.common.enums.TransactionType;
 import com.tarasantoniuk.finance.common.document.entity.BaseDocument;
+import com.tarasantoniuk.finance.core.contract.entity.Contract;
 import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
 import com.tarasantoniuk.finance.core.currency.entity.Currency;
 import jakarta.persistence.*;
@@ -56,6 +57,14 @@ public abstract class MonetaryDocument extends BaseDocument {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "counterparty_id", nullable = false)
     private Counterparty counterparty;
+
+    /**
+     * Contract the document settles under. Required on the types that write counterparty
+     * settlements, empty on the rest (salary, taxes, internal transfers).
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "contract_id")
+    private Contract contract;
 
     /**
      * Counterparty's bank account.
@@ -133,6 +142,14 @@ public abstract class MonetaryDocument extends BaseDocument {
 
     public void setBankCommission(BigDecimal bankCommission) {
         this.bankCommission = bankCommission;
+    }
+
+    public Contract getContract() {
+        return contract;
+    }
+
+    public void setContract(Contract contract) {
+        this.contract = contract;
     }
 
     public Counterparty getCounterparty() {
