@@ -362,7 +362,7 @@
     );
 
     create table users (
-        failed_login_attempts integer default 0 not null,
+        failed_login_attempts integer not null,
         is_active boolean not null,
         created_at timestamp(6) not null,
         id bigint not null,
