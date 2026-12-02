@@ -22,6 +22,10 @@ import com.tarasantoniuk.finance.core.currency.repository.CurrencyRepository;
 import com.tarasantoniuk.finance.core.organization.entity.Organization;
 import com.tarasantoniuk.finance.core.organization.repository.OrganizationRepository;
 import com.tarasantoniuk.finance.security.authorization.OrganizationSecurityContext;
+import com.tarasantoniuk.finance.settlement.model.DocumentRef;
+import com.tarasantoniuk.finance.settlement.model.SettlementDocumentTypes;
+import com.tarasantoniuk.finance.settlement.model.SettlementKey;
+import com.tarasantoniuk.finance.settlement.service.SettlementService;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -44,6 +48,7 @@ public class BankReceiptService {
     private final BankAccountTransactionService transactionService;
     private final BankAccountBalanceService balanceService;
     private final OrganizationSecurityContext orgContext;
+    private final SettlementService settlementService;
 
     public BankReceiptService(
             BankReceiptRepository bankReceiptRepository,
@@ -54,7 +59,8 @@ public class BankReceiptService {
             OrganizationRepository organizationRepository,
             BankAccountTransactionService transactionService,
             BankAccountBalanceService balanceService,
-            OrganizationSecurityContext orgContext) {
+            OrganizationSecurityContext orgContext,
+            SettlementService settlementService) {
         this.bankReceiptRepository = bankReceiptRepository;
         this.bankReceiptMapper = bankReceiptMapper;
         this.bankAccountRepository = bankAccountRepository;
@@ -64,6 +70,7 @@ public class BankReceiptService {
         this.transactionService = transactionService;
         this.balanceService = balanceService;
         this.orgContext = orgContext;
+        this.settlementService = settlementService;
     }
 
     /**
@@ -232,9 +239,15 @@ public class BankReceiptService {
                 receipt.getTransactionDateTime(),
                 receipt.getAmount(),
                 receipt.getDescription(),
-                "BankReceipt",
+                SettlementDocumentTypes.BANK_RECEIPT,
                 receipt.getId()
         );
+
+        // Refused with 409 when the refund exceeds the unused prepayments to the supplier
+        if (receipt.getReceiptType().settlesSupplierDebt()) {
+            settlementService.postRefund(settlementKey(receipt), settlementRef(receipt),
+                    receipt.getTransactionDateTime(), receipt.getAmount());
+        }
 
         // Update document status
         receipt.setStatus(DocumentStatus.POSTED);
@@ -260,10 +273,12 @@ public class BankReceiptService {
 
         // Use unified method to reverse document
         transactionService.reverseDocument(
-                "BankReceipt",
+                SettlementDocumentTypes.BANK_RECEIPT,
                 receipt.getId(),
                 receipt.getDescription()
         );
+
+        settlementService.reverse(settlementRef(receipt));
 
         // Removing money received in the past must not make any later balance negative
         balanceService.ensureBalanceNonNegativeFrom(receipt.getAccount().getId(), receipt.getTransactionDateTime());
@@ -339,6 +354,15 @@ public class BankReceiptService {
                         "Organization not found with id: " + requestDto.getOrganizationId()
                 ));
         receipt.setOrganization(organization);
+    }
+
+    private static SettlementKey settlementKey(BankReceipt receipt) {
+        return new SettlementKey(receipt.getOrganization().getId(), receipt.getCounterparty().getId(),
+                receipt.getCurrency().getId());
+    }
+
+    private static DocumentRef settlementRef(BankReceipt receipt) {
+        return new DocumentRef(SettlementDocumentTypes.BANK_RECEIPT, receipt.getId());
     }
 
     private <T> PageResponse<T> buildPageResponse(Page<?> page, List<T> content) {

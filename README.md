@@ -214,7 +214,8 @@ mvn spring-boot:run
 | GET | `/api/settlements/payables` | Any | Balance and overdue amount per counterparty |
 | GET | `/api/settlements/counterparties/{id}/open-items` | Any | Unpaid invoices and prepayments |
 
-Supplier payments: `POST /api/v1/bank-payments` with `paymentType` `SUPPLIER_PAYMENT` or `CONTRACTOR_PAYMENT` and optional `allocations: [{purchaseInvoiceId, amount}]`.
+Supplier payments: `POST /api/v1/bank-payments` with `paymentType` `SUPPLIER_PAYMENT` or `CONTRACTOR_PAYMENT` and optional `allocations: [{purchaseInvoiceId, amount}]`.  
+Supplier refunds: `POST /api/v1/bank-receipts` with `receiptType` `SUPPLIER_REFUND`; posting closes unused prepayments (409 if the refund exceeds them).
 
 ### Core & Banking
 See [Swagger UI](https://api.tarasantoniuk.com/swagger-ui/index.html) for full interactive documentation.

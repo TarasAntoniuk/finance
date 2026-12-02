@@ -73,6 +73,7 @@ Planned features and enhancements for the Financial Accounting System.
 - Production configuration cleanup ✅
 - Item catalog, purchase invoices (EN 16931), counterparty settlements with invoice allocation ✅
 - Supplier and contractor payments in settlements ✅
+- Supplier refunds close prepayments in settlements ✅
 
 ---
 
@@ -80,7 +81,7 @@ Planned features and enhancements for the Financial Accounting System.
 
 ### 🧾 Settlements, next steps
 - Contracts as an extra settlement key (debt per counterparty and contract)
-- Refunds received from suppliers
+- Purchase credit notes (EN 16931 type 381): reduce the supplier debt for discounts and returns after the invoice; a supplier refund can then settle the credit note, not only a prepayment
 - Ageing report by due date buckets
 - Import of EN 16931 / Peppol UBL invoices
 - Sales invoices and receivables on the same mechanism

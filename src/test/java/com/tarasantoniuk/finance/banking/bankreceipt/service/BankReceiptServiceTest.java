@@ -23,6 +23,11 @@ import com.tarasantoniuk.finance.core.currency.repository.CurrencyRepository;
 import com.tarasantoniuk.finance.core.organization.entity.Organization;
 import com.tarasantoniuk.finance.core.organization.repository.OrganizationRepository;
 import com.tarasantoniuk.finance.security.authorization.OrganizationSecurityContext;
+import com.tarasantoniuk.finance.settlement.exception.SettlementConflictException;
+import com.tarasantoniuk.finance.settlement.model.DocumentRef;
+import com.tarasantoniuk.finance.settlement.model.SettlementDocumentTypes;
+import com.tarasantoniuk.finance.settlement.model.SettlementKey;
+import com.tarasantoniuk.finance.settlement.service.SettlementService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -74,10 +79,11 @@ class BankReceiptServiceTest {
     @Mock
     private BankAccountBalanceService balanceService;
 
-
-
     @Mock
     private OrganizationSecurityContext orgContext;
+
+    @Mock
+    private SettlementService settlementService;
 
     @InjectMocks
     private BankReceiptService bankReceiptService;
@@ -387,6 +393,48 @@ class BankReceiptServiceTest {
                 receipt.getId()
         );
         verify(bankReceiptRepository).save(any(BankReceipt.class));
+        verify(settlementService, never()).postRefund(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Should post a supplier refund to counterparty settlements")
+    void shouldPostSupplierRefundToSettlements() {
+        receipt.setReceiptType(ReceiptType.SUPPLIER_REFUND);
+        stubPostableReceipt();
+        when(bankReceiptRepository.save(any(BankReceipt.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(bankReceiptMapper.toResponseDto(any(BankReceipt.class))).thenReturn(responseDto);
+
+        bankReceiptService.post(receipt.getId());
+
+        verify(settlementService).postRefund(
+                new SettlementKey(1L, 1L, 1L),
+                new DocumentRef(SettlementDocumentTypes.BANK_RECEIPT, receipt.getId()),
+                receipt.getTransactionDateTime(),
+                receipt.getAmount());
+        assertEquals(DocumentStatus.POSTED, receipt.getStatus());
+    }
+
+    @Test
+    @DisplayName("Should keep a supplier refund in DRAFT when settlements refuse it")
+    void shouldNotPostSupplierRefundRefusedBySettlements() {
+        receipt.setReceiptType(ReceiptType.SUPPLIER_REFUND);
+        stubPostableReceipt();
+        doThrow(new SettlementConflictException("no prepayment"))
+                .when(settlementService).postRefund(any(), any(), any(), any());
+
+        assertThrows(SettlementConflictException.class, () -> bankReceiptService.post(receipt.getId()));
+
+        verify(bankReceiptRepository, never()).save(any(BankReceipt.class));
+    }
+
+    private void stubPostableReceipt() {
+        when(bankReceiptRepository.findByIdWithDetails(receipt.getId())).thenReturn(Optional.of(receipt));
+        when(bankReceiptRepository.findByIdForUpdate(receipt.getId())).thenReturn(Optional.of(receipt));
+        when(transactionService.postDocument(
+                anyLong(), anyLong(), anyLong(), any(LocalDateTime.class),
+                any(BigDecimal.class), anyString(), anyString(), anyLong()))
+                .thenReturn(new BankAccountTransactionEvent());
     }
 
     @Test
@@ -455,6 +503,7 @@ class BankReceiptServiceTest {
                 receipt.getId(),
                 receipt.getDescription()
         );
+        verify(settlementService).reverse(new DocumentRef(SettlementDocumentTypes.BANK_RECEIPT, receipt.getId()));
         verify(bankReceiptRepository).save(any(BankReceipt.class));
     }
 

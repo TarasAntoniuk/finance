@@ -36,6 +36,7 @@ class SettlementServiceIntegrationTest extends BaseIntegrationTest {
 
     private static final String INVOICE = "PurchaseInvoice";
     private static final String PAYMENT = "BankPayment";
+    private static final String RECEIPT = "BankReceipt";
 
     @Autowired private SettlementService settlementService;
     @Autowired private SettlementQueryService queryService;
@@ -301,6 +302,98 @@ class SettlementServiceIntegrationTest extends BaseIntegrationTest {
         }
     }
 
+    @Nested
+    @DisplayName("Supplier refunds")
+    class Refunds {
+
+        @Test
+        @DisplayName("A refund closes the prepayment it returns")
+        void refundClosesPrepayment() {
+            payment(1, "500.00");
+
+            refund(1, "500.00");
+
+            assertThat(openItems()).isEmpty();
+            assertThat(queryService.getPayables(null)).isEmpty();
+        }
+
+        @Test
+        @DisplayName("A partial refund leaves the rest of the prepayment open")
+        void partialRefundLeavesPrepayment() {
+            payment(1, "500.00");
+
+            refund(1, "200.00");
+
+            assertThat(openItems()).singleElement().satisfies(item -> {
+                assertThat(item.documentType()).isEqualTo(PAYMENT);
+                assertThat(item.openAmount()).isEqualByComparingTo("-300.00");
+            });
+        }
+
+        @Test
+        @DisplayName("A refund closes the oldest prepayments first")
+        void refundClosesOldestPrepaymentsFirst() {
+            payment(1, "300.00");
+            payment(2, "400.00");
+
+            refund(1, "500.00");
+
+            assertThat(openItems()).singleElement().satisfies(item -> {
+                assertThat(item.documentId()).isEqualTo(2L);
+                assertThat(item.openAmount()).isEqualByComparingTo("-200.00");
+            });
+        }
+
+        @Test
+        @DisplayName("A refund larger than the prepayments is refused and writes nothing")
+        void refundAbovePrepaymentsIsRefused() {
+            payment(1, "300.00");
+            long movementsBefore = movementRepository.count();
+
+            assertThatThrownBy(() -> refund(1, "300.01"))
+                    .isInstanceOf(SettlementConflictException.class);
+
+            assertThat(movementRepository.count()).isEqualTo(movementsBefore);
+            assertThat(balance()).isEqualByComparingTo("-300.00");
+        }
+
+        @Test
+        @DisplayName("A refund without a prepayment is refused, even when invoices are unpaid")
+        void refundWithoutPrepaymentIsRefused() {
+            invoice(1, "1000.00", 10);
+
+            assertThatThrownBy(() -> refund(1, "100.00"))
+                    .isInstanceOf(SettlementConflictException.class);
+        }
+
+        @Test
+        @DisplayName("A refunded prepayment cannot be reversed until the refund is")
+        void refundedPrepaymentCannotBeReversed() {
+            payment(1, "500.00");
+            refund(1, "200.00");
+
+            assertThatThrownBy(() -> settlementService.reverse(ref(PAYMENT, 1)))
+                    .isInstanceOf(SettlementConflictException.class);
+
+            settlementService.reverse(ref(RECEIPT, 1));
+            settlementService.reverse(ref(PAYMENT, 1));
+
+            assertThat(openItems()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("Reversing a refund reopens the prepayment")
+        void reversingRefundReopensPrepayment() {
+            payment(1, "500.00");
+            refund(1, "500.00");
+
+            settlementService.reverse(ref(RECEIPT, 1));
+
+            assertThat(openItems()).singleElement()
+                    .satisfies(item -> assertThat(item.openAmount()).isEqualByComparingTo("-500.00"));
+        }
+    }
+
     @Test
     @DisplayName("Open items always equal the sum of all movements")
     void openItemsEqualMovementSum() {
@@ -311,6 +404,7 @@ class SettlementServiceIntegrationTest extends BaseIntegrationTest {
         invoice(3, "250.00", 20);
         settlementService.reverse(ref(PAYMENT, 1));
         payment(3, "100.00", new PaymentAllocation(ref(INVOICE, 1), new BigDecimal("100.00")));
+        refund(1, "50.00");
 
         BigDecimal movementSum = movementRepository.findAll().stream()
                 .map(movement -> movement.getAmount())
@@ -326,6 +420,10 @@ class SettlementServiceIntegrationTest extends BaseIntegrationTest {
     private void payment(long id, String amount, PaymentAllocation... allocations) {
         settlementService.postPayment(key, ref(PAYMENT, id), LocalDateTime.now(),
                 new BigDecimal(amount), List.of(allocations));
+    }
+
+    private void refund(long id, String amount) {
+        settlementService.postRefund(key, ref(RECEIPT, id), LocalDateTime.now(), new BigDecimal(amount));
     }
 
     private BigDecimal balance() {

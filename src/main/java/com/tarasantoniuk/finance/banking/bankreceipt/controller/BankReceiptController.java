@@ -377,11 +377,12 @@ public class BankReceiptController {
     @Operation(summary = "Post bank receipt",
             description = """
                     DRAFT → POSTED. Writes the incoming bank transaction event dated with the receipt's date.
-                    A backdated receipt invalidates the daily balance snapshots it lands behind; they are rebuilt overnight.""")
+                    A backdated receipt invalidates the daily balance snapshots it lands behind; they are rebuilt overnight.
+                    A SUPPLIER_REFUND also closes the supplier's unused prepayments in counterparty settlements, oldest first.""")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Posted",
                     content = @Content(schema = @Schema(implementation = BankReceiptResponseDto.class))),
-            @ApiResponse(responseCode = "409", description = "The receipt is not in DRAFT status")
+            @ApiResponse(responseCode = "409", description = "The receipt is not in DRAFT status, or a SUPPLIER_REFUND exceeds the unused prepayments to the supplier")
     })
     public ResponseEntity<BankReceiptResponseDto> post(
             @Parameter(description = "Bank receipt ID", required = true, example = "1")

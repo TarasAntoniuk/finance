@@ -8,6 +8,7 @@ public final class SettlementDocumentTypes {
 
     public static final String PURCHASE_INVOICE = "PurchaseInvoice";
     public static final String BANK_PAYMENT = "BankPayment";
+    public static final String BANK_RECEIPT = "BankReceipt";
 
     private SettlementDocumentTypes() {
     }
