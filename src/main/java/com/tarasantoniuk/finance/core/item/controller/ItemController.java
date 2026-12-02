@@ -6,6 +6,7 @@ import com.tarasantoniuk.finance.core.item.dto.ItemResponse;
 import com.tarasantoniuk.finance.core.item.service.ItemService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -39,7 +40,9 @@ public class ItemController {
     }
 
     @PostMapping
-    @Operation(summary = "Create item")
+    @Operation(summary = "Create item", description = "VAT rate must be positive for category S and zero for every other category")
+    @ApiResponse(responseCode = "201", description = "Created")
+    @ApiResponse(responseCode = "409", description = "The code is already used")
     public ResponseEntity<ItemResponse> create(@Valid @RequestBody ItemRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(itemService.create(request));
     }
@@ -62,12 +65,14 @@ public class ItemController {
 
     @PutMapping("/{id}")
     @Operation(summary = "Update item")
+    @ApiResponse(responseCode = "409", description = "The new code is already used")
     public ResponseEntity<ItemResponse> update(@PathVariable Long id, @Valid @RequestBody ItemRequest request) {
         return ResponseEntity.ok(itemService.update(id, request));
     }
 
     @DeleteMapping("/{id}")
-    @Operation(summary = "Delete item")
+    @Operation(summary = "Delete item", description = "ADMIN only")
+    @ApiResponse(responseCode = "204", description = "Deleted")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         itemService.delete(id);
         return ResponseEntity.noContent().build();

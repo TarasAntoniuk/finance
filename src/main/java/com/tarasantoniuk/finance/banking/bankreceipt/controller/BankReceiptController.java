@@ -374,26 +374,14 @@ public class BankReceiptController {
     }
 
     @PostMapping("/{id}/post")
-    @Operation(
-            summary = "Post bank receipt",
+    @Operation(summary = "Post bank receipt",
             description = """
-                    Posts the bank receipt (changes status from DRAFT to POSTED) and creates corresponding accounting entries.
-                    This operation:
-                    - Changes document status from DRAFT to POSTED
-                    - Creates accounting entries (debiting bank account, crediting income/liability accounts)
-                    - Updates bank account balance
-                    - Records posting timestamp
-                    """
-    )
+                    DRAFT → POSTED. Writes the incoming bank transaction event dated with the receipt's date.
+                    A backdated receipt invalidates the daily balance snapshots it lands behind; they are rebuilt overnight.""")
     @ApiResponses(value = {
-            @ApiResponse(
-                    responseCode = "200",
-                    description = "Bank receipt successfully posted",
-                    content = @Content(schema = @Schema(implementation = BankReceiptResponseDto.class))
-            ),
-            @ApiResponse(responseCode = "400", description = "Document already posted or cannot be posted"),
-            @ApiResponse(responseCode = "404", description = "Bank receipt not found"),
-            @ApiResponse(responseCode = "409", description = "Business rule violation (e.g., insufficient balance, closed period)")
+            @ApiResponse(responseCode = "200", description = "Posted",
+                    content = @Content(schema = @Schema(implementation = BankReceiptResponseDto.class))),
+            @ApiResponse(responseCode = "409", description = "The receipt is not in DRAFT status")
     })
     public ResponseEntity<BankReceiptResponseDto> post(
             @Parameter(description = "Bank receipt ID", required = true, example = "1")
@@ -403,26 +391,16 @@ public class BankReceiptController {
     }
 
     @PostMapping("/{id}/unpost")
-    @Operation(
-            summary = "Unpost bank receipt",
+    @Operation(summary = "Unpost bank receipt",
             description = """
-                    Unposts the bank receipt (changes status from POSTED to DRAFT) and removes corresponding accounting entries.
-                    This operation:
-                    - Changes document status from POSTED to DRAFT
-                    - Removes all related accounting entries
-                    - Reverses bank account balance changes
-                    - Clears posting timestamp
-                    """
-    )
+                    POSTED → DRAFT. Writes a reversal event with the original date; the original event is kept and
+                    marked reversed. Refused if removing the money would make the balance negative on any later date,
+                    for example when a later payment was funded by this receipt.""")
     @ApiResponses(value = {
-            @ApiResponse(
-                    responseCode = "200",
-                    description = "Bank receipt successfully unposted",
-                    content = @Content(schema = @Schema(implementation = BankReceiptResponseDto.class))
-            ),
-            @ApiResponse(responseCode = "400", description = "Document not posted or cannot be unposted"),
-            @ApiResponse(responseCode = "404", description = "Bank receipt not found"),
-            @ApiResponse(responseCode = "409", description = "Business rule violation (e.g., closed period, dependent documents exist)")
+            @ApiResponse(responseCode = "200", description = "Unposted",
+                    content = @Content(schema = @Schema(implementation = BankReceiptResponseDto.class))),
+            @ApiResponse(responseCode = "409", description = "The receipt is not POSTED"),
+            @ApiResponse(responseCode = "422", description = "The account balance would become negative on some date")
     })
     public ResponseEntity<BankReceiptResponseDto> unpost(
             @Parameter(description = "Bank receipt ID", required = true, example = "1")

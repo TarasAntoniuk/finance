@@ -17,8 +17,26 @@ import java.util.List;
 @Configuration
 public class SwaggerConfig {
 
+    private static final String API_DESCRIPTION = """
+            Accounting backend: banking with event-sourced balances, purchases and counterparty settlements.
+
+            **Authentication**: `POST /api/auth/login` (or `/api/auth/google`) returns an access token;             click **Authorize** and paste it. The refresh token is an HttpOnly cookie, never in a body.
+
+            **Purchase loop**
+            1. `POST /api/items` — catalog entry for a service or good (unit code, VAT category and rate).
+            2. `POST /api/purchase-invoices` — draft invoice from a supplier; totals and VAT breakdown are computed.
+            3. `POST /api/purchase-invoices/{id}/post` — opens the debt to the supplier.
+            4. `POST /api/v1/bank-payments` with type `SUPPLIER_PAYMENT` and optional `allocations`, then             `POST /api/v1/bank-payments/{id}/post` — settles invoices (listed ones, otherwise oldest due date first;             the rest becomes a prepayment).
+            5. `GET /api/settlements/payables` — what is owed to whom, with the overdue part.
+
+            **Errors** share one body: `status`, `error`, `message`, `path`, `timestamp`, `validationErrors`.             401 = no valid identity, 403 = not allowed, 409 = state conflict (wrong document status,             duplicate, settlements by other documents).
+            """;
+
     @Value("${server.port:8080}")
     private String serverPort;
+
+    @Value("${app.version:dev}")
+    private String appVersion;
 
     @Bean
     public OpenAPI customOpenAPI() {
@@ -40,10 +58,8 @@ public class SwaggerConfig {
 
         Info info = new Info()
                 .title("Finance Accounting System API")
-                .version("0.0.3")
-                .description("Comprehensive accounting system for managing financial records, " +
-                        "banking operations, and organizational accounts. " +
-                        "Currently supports accounting and banking domains with planned warehouse inventory management with cell-based storage.")
+                .version(appVersion)
+                .description(API_DESCRIPTION)
                 .contact(contact)
                 .license(license);
 

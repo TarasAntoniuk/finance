@@ -224,14 +224,18 @@ public class BankPaymentController {
 
     @PostMapping("/{id}/post")
     @Operation(summary = "Post bank payment",
-            description = "Posts the bank payment (changes status from DRAFT to POSTED) and creates corresponding accounting entries")
+            description = """
+                    DRAFT → POSTED. Writes the outgoing bank transaction event dated with the payment's date.
+                    The account balance may not become negative on any date from then on, future-dated postings included.
+                    Supplier and contractor payments also reduce the supplier's debt in counterparty settlements: listed
+                    allocations first, otherwise unpaid invoices oldest due date first; the rest becomes a prepayment.
+                    Any refusal rolls the whole posting back.""")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Bank payment successfully posted",
+            @ApiResponse(responseCode = "200", description = "Posted",
                     content = @Content(schema = @Schema(implementation = BankPaymentResponseDto.class))),
-            @ApiResponse(responseCode = "400", description = "Document already posted or cannot be posted",
-                    content = @Content),
-            @ApiResponse(responseCode = "404", description = "Bank payment not found",
-                    content = @Content)
+            @ApiResponse(responseCode = "400", description = "An allocation does not fit the supplier's open invoices"),
+            @ApiResponse(responseCode = "409", description = "The payment is not in DRAFT status"),
+            @ApiResponse(responseCode = "422", description = "The account balance would become negative on some date")
     })
     public ResponseEntity<BankPaymentResponseDto> post(
             @Parameter(description = "Bank payment ID") @PathVariable Long id) {
@@ -241,14 +245,14 @@ public class BankPaymentController {
 
     @PostMapping("/{id}/unpost")
     @Operation(summary = "Unpost bank payment",
-            description = "Unposts the bank payment (changes status from POSTED to DRAFT) and removes corresponding accounting entries")
+            description = """
+                    POSTED → DRAFT. Writes a reversal event with the original date; the original event is kept and
+                    marked reversed. A supplier payment's settlements are reversed too, reopening the invoices it paid.""")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Bank payment successfully unposted",
+            @ApiResponse(responseCode = "200", description = "Unposted",
                     content = @Content(schema = @Schema(implementation = BankPaymentResponseDto.class))),
-            @ApiResponse(responseCode = "400", description = "Document not posted or cannot be unposted",
-                    content = @Content),
-            @ApiResponse(responseCode = "404", description = "Bank payment not found",
-                    content = @Content)
+            @ApiResponse(responseCode = "409",
+                    description = "The payment is not POSTED, or a purchase invoice has already used its prepayment")
     })
     public ResponseEntity<BankPaymentResponseDto> unpost(
             @Parameter(description = "Bank payment ID") @PathVariable Long id) {
