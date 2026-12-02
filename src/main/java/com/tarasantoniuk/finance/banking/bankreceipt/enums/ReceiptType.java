@@ -20,7 +20,12 @@ public enum ReceiptType {
     INVESTMENT,
 
     /**
-     * Refund from supplier or other party
+     * Supplier or contractor returns money; closes unused prepayments in counterparty settlements
+     */
+    SUPPLIER_REFUND,
+
+    /**
+     * Refund from another party (insurer, tax office, bank); not part of settlements
      */
     REFUND,
 
@@ -37,5 +42,13 @@ public enum ReceiptType {
     /**
      * Other income not covered by above types
      */
-    OTHER_INCOME
+    OTHER_INCOME;
+
+    /**
+     * Refunds from suppliers and contractors reduce their unused prepayments and are posted to
+     * counterparty settlements.
+     */
+    public boolean settlesSupplierDebt() {
+        return this == SUPPLIER_REFUND;
+    }
 }

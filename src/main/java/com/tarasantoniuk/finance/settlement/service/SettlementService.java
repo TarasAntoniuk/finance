@@ -89,6 +89,29 @@ public class SettlementService {
     }
 
     /**
+     * Money a supplier returns closes unused prepayments, oldest first. A refund larger than the
+     * prepayments is refused: without a credit note there is nothing else for it to settle.
+     */
+    public void postRefund(SettlementKey key, DocumentRef refund, LocalDateTime dateTime, BigDecimal amount) {
+        requirePositive(amount, "Refund amount");
+        lockCounterparty(key.counterpartyId());
+
+        List<SettlementOpenItem> prepayments = openItemRepository.findPrepayments(
+                key.organizationId(), key.counterpartyId(), key.currencyId());
+        ensureRefundCovered(refund, amount, prepayments);
+
+        BigDecimal remaining = amount;
+        for (SettlementOpenItem prepayment : prepayments) {
+            if (remaining.signum() == 0) {
+                break;
+            }
+            BigDecimal part = remaining.min(prepayment.getOpenAmount().negate());
+            write(key, SettlementDocument.of(prepayment), dateTime, part, refund, null);
+            remaining = remaining.subtract(part);
+        }
+    }
+
+    /**
      * Storno of everything the document wrote. Refused while other documents have settled against
      * it (payments allocated to an invoice, an invoice that consumed a prepayment).
      */
@@ -173,6 +196,17 @@ public class SettlementService {
             write(key, invoice, dateTime, part.negate(), invoice.ref(), null);
             write(key, SettlementDocument.of(prepayment), dateTime, part, invoice.ref(), null);
             remaining = remaining.subtract(part);
+        }
+    }
+
+    private static void ensureRefundCovered(DocumentRef refund, BigDecimal amount,
+                                            List<SettlementOpenItem> prepayments) {
+        BigDecimal prepaid = prepayments.stream()
+                .map(prepayment -> prepayment.getOpenAmount().negate())
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (amount.compareTo(prepaid) > 0) {
+            throw new SettlementConflictException(refund.type() + " #" + refund.id() + " refunds " + amount
+                    + " but the unused prepayments to this supplier are " + prepaid);
         }
     }
 

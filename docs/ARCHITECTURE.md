@@ -130,7 +130,7 @@ BankPayment ── BankPaymentAllocation (purchase invoice, amount)
 **Banking Module (Transactions):**
 - `Bank` — Bank registry with SWIFT codes
 - `BankAccount` — Multi-currency accounts with holder types (ORGANIZATION/COUNTERPARTY). Only organization accounts carry events and snapshots; counterparty accounts are reference data on documents
-- `BankReceipt` — 7 receipt types (CUSTOMER_PAYMENT, LOAN_RECEIVED, INVESTMENT, REFUND, INTEREST_INCOME, INTERNAL_TRANSFER, OTHER_INCOME)
+- `BankReceipt` — 8 receipt types (CUSTOMER_PAYMENT, LOAN_RECEIVED, INVESTMENT, SUPPLIER_REFUND, REFUND, INTEREST_INCOME, INTERNAL_TRANSFER, OTHER_INCOME)
 - `BankPayment` — 10 payment types (SUPPLIER_PAYMENT, SALARY, TAX_PAYMENT, LOAN_REPAYMENT, CONTRACTOR_PAYMENT, UTILITY_PAYMENT, RENT, REFUND, INTERNAL_TRANSFER, OTHER)
 - `BankAccountTransactionEvent` — One event per posting or reversal
 - `BankAccountBalanceSnapshot` — End-of-day balance and turnovers per account
@@ -273,6 +273,7 @@ BankAccountTransactionService.postDocument()
     ↓
 payments: BankAccountBalanceService.ensureBalanceNonNegativeFrom(date)
 payments of type SUPPLIER_PAYMENT / CONTRACTOR_PAYMENT: SettlementService.postPayment(...)
+receipts of type SUPPLIER_REFUND: SettlementService.postRefund(...)
     ↓
 Document status = POSTED
 ```
@@ -353,6 +354,10 @@ BankPayment SUPPLIER_PAYMENT ──post──▶  SettlementService.postPayment:
     (optional allocations)              1. listed invoices
                                         2. otherwise unpaid invoices, oldest due date first
                                         3. remainder = prepayment
+    │
+BankReceipt SUPPLIER_REFUND ──post──▶  SettlementService.postRefund:
+                                       closes unused prepayments, oldest first;
+                                       a refund above them is refused (409)
     ↓
 GET /api/settlements/payables   — balance and overdue amount per counterparty and currency
 GET /api/settlements/counterparties/{id}/open-items — unpaid invoices and prepayments
@@ -371,9 +376,11 @@ Two tables and no background jobs:
 
 Reports read only the open items, so their cost does not grow with history. Every write first locks the counterparty row, which serialises all postings for one counterparty. Lock order across the system: document → bank account → counterparty.
 
-**Reversal rules.** A document cannot be reversed while other documents have settled against it: an invoice with payments allocated, or a payment whose prepayment an invoice has used. The API answers 409, and the dependent document must be unposted first. A reversal therefore never leaves a negative invoice or a dangling allocation.
+**Reversal rules.** A document cannot be reversed while other documents have settled against it: an invoice with payments allocated, or a payment whose prepayment an invoice has used. The API answers 409, and the dependent document must be unposted first. A reversal therefore never leaves a negative invoice or a dangling allocation. The same holds for a prepayment a supplier refund has closed: the refund is unposted first.
 
-**Not yet:** contracts as an extra key column, refunds received from suppliers, ageing buckets, Peppol/UBL import.
+**Supplier refunds.** A `SUPPLIER_REFUND` receipt returns money the organization paid in advance. It closes the supplier's unused prepayments, oldest first. Money a supplier sends without a prepayment (a discount or a return after the invoice was paid) needs a credit note to reduce the debt first. Credit notes do not exist yet, so such a refund is refused with 409 instead of opening a false "we owe" balance. Plain `REFUND` (insurer, tax office, bank) stays outside settlements.
+
+**Not yet:** contracts as an extra key column, purchase credit notes, ageing buckets, Peppol/UBL import.
 
 ## Design Decisions
 

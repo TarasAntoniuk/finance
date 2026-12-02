@@ -7,11 +7,13 @@ import com.tarasantoniuk.finance.banking.bankpayment.dto.InvoiceAllocationDto;
 import com.tarasantoniuk.finance.banking.bankpayment.enums.PaymentType;
 import com.tarasantoniuk.finance.banking.bankpayment.service.BankPaymentService;
 import com.tarasantoniuk.finance.banking.bankreceipt.entity.BankReceipt;
+import com.tarasantoniuk.finance.banking.bankreceipt.enums.ReceiptType;
 import com.tarasantoniuk.finance.banking.bankreceipt.repository.BankReceiptRepository;
 import com.tarasantoniuk.finance.banking.bankreceipt.service.BankReceiptService;
 import com.tarasantoniuk.finance.banking.common.TestDataCleanerBanking;
 import com.tarasantoniuk.finance.banking.common.TestDataFactoryBanking;
 import com.tarasantoniuk.finance.common.BaseIntegrationTest;
+import com.tarasantoniuk.finance.common.document.enums.DocumentStatus;
 import com.tarasantoniuk.finance.core.common.TestDataCleanerCore;
 import com.tarasantoniuk.finance.core.common.TestDataFactoryCore;
 import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
@@ -45,7 +47,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * The whole purchase loop on real documents: two supplier invoices, a payment allocated to the
- * newer one, the debt per invoice, and the reversal rules between them.
+ * newer one, the debt per invoice, the reversal rules between them, and a supplier refund of a
+ * prepayment.
  */
 @DisplayName("Purchase invoice to supplier payment, end to end")
 class PurchaseToPaymentEndToEndIntegrationTest extends BaseIntegrationTest {
@@ -120,6 +123,38 @@ class PurchaseToPaymentEndToEndIntegrationTest extends BaseIntegrationTest {
         invoiceService.unpost(newerInvoice);
 
         assertThat(openItems()).extracting(OpenItemResponse::documentId).containsExactly(olderInvoice);
+    }
+
+    @Test
+    void supplierRefundReturnsPrepayment() {
+        long payment = paymentService.create(paymentRequest("800.00")).getId();
+        paymentService.post(payment);
+        long tooLargeRefund = supplierRefund("1000.00");
+        long refund = supplierRefund("300.00");
+
+        assertThatThrownBy(() -> receiptService.post(tooLargeRefund)).isInstanceOf(SettlementConflictException.class);
+        assertThat(receiptRepository.findById(tooLargeRefund).orElseThrow().getStatus()).isEqualTo(DocumentStatus.DRAFT);
+
+        receiptService.post(refund);
+
+        assertThat(openItems()).singleElement().satisfies(item -> {
+            assertThat(item.documentId()).isEqualTo(payment);
+            assertThat(item.openAmount()).isEqualByComparingTo("-500.00");
+        });
+
+        assertThatThrownBy(() -> paymentService.unpost(payment)).isInstanceOf(SettlementConflictException.class);
+
+        receiptService.unpost(refund);
+        paymentService.unpost(payment);
+
+        assertThat(openItems()).isEmpty();
+    }
+
+    private long supplierRefund(String amount) {
+        BankReceipt refund = factoryBanking.createBankReceipt(account, supplier, currency, organization, new BigDecimal(amount));
+        refund.setReceiptType(ReceiptType.SUPPLIER_REFUND);
+        refund.setTransactionDateTime(LocalDateTime.now().minusSeconds(30));
+        return receiptRepository.save(refund).getId();
     }
 
     private long postedInvoice(String number, String hours, int dueInDays) {
