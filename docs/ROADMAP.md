@@ -110,7 +110,6 @@ Planned features and enhancements for the Financial Accounting System.
 ### Infrastructure
 - Redis caching layer
 - Apache Kafka for order processing events
-- Database migrations (Liquibase/Flyway)
 - Kubernetes deployment
 - Monitoring (Prometheus, Grafana)
 

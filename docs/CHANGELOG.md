@@ -21,6 +21,9 @@ The project follows modular development: **Core Module** (foundation), **Banking
 - **Supplier refunds in settlements** — new receipt type `SUPPLIER_REFUND` closes the supplier's unused prepayments, oldest first; a refund above them is refused with 409 until credit notes exist. Plain `REFUND` stays outside settlements.
 - **OpenAPI** — every endpoint documents 401/403/400/404 with the shared `ErrorResponse` schema, the purchase invoice has a request example, bank posting rules (409/422) are described accurately, and the API version comes from the build.
 
+**Changed — Schema management:**
+- **Flyway migrations** replace `ddl-auto=update`. `V1` is the baseline schema; existing databases are baselined on first start, Hibernate validates the entities against the schema, and tests build their database from the migrations.
+
 **Fixed — Banking:**
 - **Unpost did not invalidate balance snapshots.** The reversal event carries the original date, but only `post` invalidated snapshots. Unposting an old document after the nightly recalculation left its amount in the balance. Invalidation now happens in the single method that writes events, for post, reversal and repost alike (#38).
 - **Snapshot invalidation used a "document older than one hour" rule.** A document dated just before midnight and posted after the nightly snapshot was never counted. The rule is now "any event behind an existing snapshot" (#38).
