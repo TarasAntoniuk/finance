@@ -44,7 +44,11 @@
 - **Hibernate 7.4**
     - JPA implementation
     - ORM capabilities
-    - Database schema management
+    - Schema validation against the entities (`ddl-auto=validate`)
+
+- **Flyway 12** (managed by Spring Boot)
+    - Versioned SQL migrations in `src/main/resources/db/migration`
+    - Databases created before Flyway are baselined at V1
 
 ### Object Mapping
 - **MapStruct 1.6.3**
@@ -260,7 +264,6 @@ plantuml-generator-maven-plugin (1.6.0)
 ## Planned Technology Additions
 
 - Redis (caching)
-- Liquibase/Flyway (database migrations)
 - Kubernetes
 - Monitoring tools (Prometheus, Grafana)
 
