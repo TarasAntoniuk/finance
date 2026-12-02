@@ -80,6 +80,7 @@ class ContractControllerIntegrationTest extends BaseIntegrationTest {
                 .andExpect(jsonPath("$.organizationId").value(organization.getId()))
                 .andExpect(jsonPath("$.counterpartyName").value(supplier.getName()))
                 .andExpect(jsonPath("$.type").value("SUPPLIER"))
+                .andExpect(jsonPath("$.currencyId").value(currency.getId()))
                 .andExpect(jsonPath("$.currencyCode").value("UAH"))
                 .andExpect(jsonPath("$.isActive").value(true));
     }

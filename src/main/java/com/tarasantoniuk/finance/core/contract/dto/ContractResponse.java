@@ -13,6 +13,7 @@ public record ContractResponse(
         ContractType type,
         String number,
         LocalDate contractDate,
+        Long currencyId,
         String currencyCode,
         String description,
         Boolean isActive,

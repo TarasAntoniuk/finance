@@ -16,6 +16,7 @@ public class ContractMapper {
                 contract.getType(),
                 contract.getNumber(),
                 contract.getContractDate(),
+                contract.getCurrency() != null ? contract.getCurrency().getId() : null,
                 contract.getCurrency() != null ? contract.getCurrency().getCode() : null,
                 contract.getDescription(),
                 contract.getIsActive(),
