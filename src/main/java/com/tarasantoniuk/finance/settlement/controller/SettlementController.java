@@ -1,5 +1,6 @@
 package com.tarasantoniuk.finance.settlement.controller;
 
+import com.tarasantoniuk.finance.settlement.dto.CounterpartyBalance;
 import com.tarasantoniuk.finance.settlement.dto.CounterpartyPayable;
 import com.tarasantoniuk.finance.settlement.dto.OpenItemResponse;
 import com.tarasantoniuk.finance.settlement.service.SettlementQueryService;
@@ -17,7 +18,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/settlements")
-@Tag(name = "Settlements", description = "What is owed to counterparties: balances and open invoices")
+@Tag(name = "Settlements", description = "What is owed between the organization and its counterparties: balances by contract and open documents")
 public class SettlementController {
 
     private final SettlementQueryService settlementQueryService;
@@ -33,6 +34,17 @@ public class SettlementController {
             @Parameter(description = "ADMIN only: limit to one organization")
             @RequestParam(required = false) Long organizationId) {
         return ResponseEntity.ok(settlementQueryService.getPayables(organizationId));
+    }
+
+    @GetMapping("/balances")
+    @Operation(summary = "Balances by counterparty, contract and settlement document",
+            description = "One entry per counterparty and currency with the net balance, broken down by contract and then by open invoice or prepayment. Positive: we owe; negative: the counterparty owes us.")
+    public ResponseEntity<List<CounterpartyBalance>> getBalances(
+            @Parameter(description = "Limit to one counterparty")
+            @RequestParam(required = false) Long counterpartyId,
+            @Parameter(description = "ADMIN only: limit to one organization")
+            @RequestParam(required = false) Long organizationId) {
+        return ResponseEntity.ok(settlementQueryService.getBalances(counterpartyId, organizationId));
     }
 
     @GetMapping("/counterparties/{counterpartyId}/open-items")

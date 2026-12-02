@@ -23,6 +23,8 @@ import com.tarasantoniuk.finance.common.document.exception.InvalidDocumentStatus
 import com.tarasantoniuk.finance.common.dto.PageResponse;
 import com.tarasantoniuk.finance.common.exception.ResourceAlreadyExistsException;
 import com.tarasantoniuk.finance.common.exception.ResourceNotFoundException;
+import com.tarasantoniuk.finance.core.contract.entity.Contract;
+import com.tarasantoniuk.finance.core.contract.service.ContractService;
 import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
 import com.tarasantoniuk.finance.core.counterparty.repository.CounterpartyRepository;
 import com.tarasantoniuk.finance.core.currency.entity.Currency;
@@ -81,6 +83,9 @@ class BankPaymentServiceTest {
 
     @Mock
     private SettlementService settlementService;
+
+    @Mock
+    private ContractService contractService;
 
     @Mock
     private BankAccountBalanceService balanceService;
@@ -744,8 +749,17 @@ class BankPaymentServiceTest {
     @DisplayName("Supplier settlement Tests")
     class SupplierSettlementTests {
 
-        private final SettlementKey key = new SettlementKey(5L, 2L, 4L);
+        private static final long CONTRACT_ID = 3L;
+
+        private final SettlementKey key = new SettlementKey(5L, 2L, CONTRACT_ID, 4L);
         private final DocumentRef paymentRef = new DocumentRef(SettlementDocumentTypes.BANK_PAYMENT, 10L);
+
+        @BeforeEach
+        void assignContract() {
+            Contract contract = new Contract();
+            contract.setId(CONTRACT_ID);
+            payment.setContract(contract);
+        }
 
         @Test
         @DisplayName("Supplier payment posts to settlements with its invoice allocations")

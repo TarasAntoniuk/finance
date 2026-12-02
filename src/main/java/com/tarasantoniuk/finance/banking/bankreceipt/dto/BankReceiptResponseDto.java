@@ -30,6 +30,12 @@ public class BankReceiptResponseDto extends BaseBankReceiptDto {
     @Schema(description = "Currency information")
     private CurrencyResponseDto currency;
 
+    @Schema(description = "Contract the document settles under; empty for types outside counterparty settlements")
+    private Long contractId;
+
+    @Schema(description = "Number of that contract", example = "2026/15")
+    private String contractNumber;
+
     @Schema(description = "Organization receiving the funds")
     private OrganizationResponseDto organization;
 
@@ -84,6 +90,22 @@ public class BankReceiptResponseDto extends BaseBankReceiptDto {
 
     public void setCounterpartyBankAccount(BankAccountResponseDto counterpartyBankAccount) {
         this.counterpartyBankAccount = counterpartyBankAccount;
+    }
+
+    public Long getContractId() {
+        return contractId;
+    }
+
+    public void setContractId(Long contractId) {
+        this.contractId = contractId;
+    }
+
+    public String getContractNumber() {
+        return contractNumber;
+    }
+
+    public void setContractNumber(String contractNumber) {
+        this.contractNumber = contractNumber;
     }
 
     public CurrencyResponseDto getCurrency() {

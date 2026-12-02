@@ -18,6 +18,7 @@ import com.tarasantoniuk.finance.common.document.enums.DocumentStatus;
 import com.tarasantoniuk.finance.common.exception.ValidationException;
 import com.tarasantoniuk.finance.core.common.TestDataCleanerCore;
 import com.tarasantoniuk.finance.core.common.TestDataFactoryCore;
+import com.tarasantoniuk.finance.core.contract.entity.Contract;
 import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
 import com.tarasantoniuk.finance.core.country.entity.Country;
 import com.tarasantoniuk.finance.core.currency.entity.Currency;
@@ -65,6 +66,7 @@ class SupplierPaymentSettlementIntegrationTest extends BaseIntegrationTest {
 
     private Organization organization;
     private Counterparty supplier;
+    private Contract contract;
     private Currency currency;
     private BankAccount account;
 
@@ -76,6 +78,7 @@ class SupplierPaymentSettlementIntegrationTest extends BaseIntegrationTest {
         currency = factoryCore.createUAH();
         organization = factoryCore.createDefaultOrganization(country);
         supplier = factoryCore.createSupplierCounterparty();
+        contract = factoryCore.createSupplierContract(organization, supplier);
         Bank bank = factoryBanking.createPrivatBank(country);
         account = factoryBanking.createOrganizationBankAccount(bank, currency, organization);
         fundAccount("10000.00");
@@ -190,18 +193,44 @@ class SupplierPaymentSettlementIntegrationTest extends BaseIntegrationTest {
                 .hasMessageContaining("exceed the payment amount");
     }
 
+    @Test
+    void supplierPaymentWithoutContractIsRejected() {
+        BankPaymentRequestDto request = request(PaymentType.SUPPLIER_PAYMENT, "100.00");
+        request.setContractId(null);
+
+        assertThatThrownBy(() -> paymentService.create(request))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("SUPPLIER contract is required");
+    }
+
+    @Test
+    void contractOnPaymentOutsideSettlementsIsRejected() {
+        BankPaymentRequestDto request = request(PaymentType.SALARY, "100.00");
+        request.setContractId(contract.getId());
+
+        assertThatThrownBy(() -> paymentService.create(request))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("only set on documents that change counterparty settlements");
+    }
+
     private BankPaymentResponseDto draft(PaymentType type, String amount, InvoiceAllocationDto... allocations) {
+        BankPaymentRequestDto request = request(type, amount);
+        request.setAllocations(List.of(allocations));
+        return paymentService.create(request);
+    }
+
+    private BankPaymentRequestDto request(PaymentType type, String amount) {
         BankPaymentRequestDto request = new BankPaymentRequestDto();
         request.setAccountId(account.getId());
         request.setCounterpartyId(supplier.getId());
+        request.setContractId(type.settlesSupplierDebt() ? contract.getId() : null);
         request.setCurrencyId(currency.getId());
         request.setOrganizationId(organization.getId());
         request.setTransactionDateTime(LocalDateTime.now().minusMinutes(1));
         request.setPaymentType(type);
         request.setAmount(new BigDecimal(amount));
         request.setDescription("Payment");
-        request.setAllocations(List.of(allocations));
-        return paymentService.create(request);
+        return request;
     }
 
     private void post(BankPaymentResponseDto payment) {
@@ -209,7 +238,8 @@ class SupplierPaymentSettlementIntegrationTest extends BaseIntegrationTest {
     }
 
     private void invoice(long id, String amount, int dueInDays) {
-        settlementService.postInvoice(new SettlementKey(organization.getId(), supplier.getId(), currency.getId()),
+        settlementService.postInvoice(new SettlementKey(organization.getId(), supplier.getId(), contract.getId(),
+                        currency.getId()),
                 new DocumentRef(SettlementDocumentTypes.PURCHASE_INVOICE, id), LocalDateTime.now().minusDays(1),
                 LocalDate.now().plusDays(dueInDays), new BigDecimal(amount));
     }

@@ -19,6 +19,10 @@ public record PurchaseInvoiceRequest(
         @NotNull
         Long supplierId,
 
+        @Schema(description = "BT-12, an active SUPPLIER contract with this supplier; settlements are kept per contract", example = "3")
+        @NotNull
+        Long contractId,
+
         @Schema(description = "BT-1, the supplier's own invoice number", example = "INV-2026-0042")
         @NotBlank @Size(max = 50)
         String supplierInvoiceNumber,

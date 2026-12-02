@@ -1,6 +1,7 @@
 package com.tarasantoniuk.finance.settlement.entity;
 
 import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
+import com.tarasantoniuk.finance.core.contract.entity.Contract;
 import com.tarasantoniuk.finance.core.currency.entity.Currency;
 import com.tarasantoniuk.finance.core.organization.entity.Organization;
 import jakarta.persistence.Column;
@@ -30,7 +31,7 @@ import java.time.LocalDate;
                 name = "uk_settlement_open_item_document",
                 columnNames = {"settlement_document_type", "settlement_document_id"}),
         indexes = @Index(name = "idx_settlement_open_item_key_due",
-                columnList = "organization_id, counterparty_id, currency_id, due_date")
+                columnList = "organization_id, counterparty_id, contract_id, currency_id, due_date")
 )
 public class SettlementOpenItem {
 
@@ -45,6 +46,10 @@ public class SettlementOpenItem {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "counterparty_id", nullable = false)
     private Counterparty counterparty;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "contract_id", nullable = false)
+    private Contract contract;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "currency_id", nullable = false)
@@ -83,6 +88,14 @@ public class SettlementOpenItem {
 
     public void setCounterparty(Counterparty counterparty) {
         this.counterparty = counterparty;
+    }
+
+    public Contract getContract() {
+        return contract;
+    }
+
+    public void setContract(Contract contract) {
+        this.contract = contract;
     }
 
     public Currency getCurrency() {

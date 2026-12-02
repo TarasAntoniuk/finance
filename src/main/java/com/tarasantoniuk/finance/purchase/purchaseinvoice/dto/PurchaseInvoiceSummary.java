@@ -10,6 +10,8 @@ public record PurchaseInvoiceSummary(
         Long organizationId,
         Long supplierId,
         String supplierName,
+        Long contractId,
+        String contractNumber,
         String supplierInvoiceNumber,
         LocalDate issueDate,
         LocalDate dueDate,

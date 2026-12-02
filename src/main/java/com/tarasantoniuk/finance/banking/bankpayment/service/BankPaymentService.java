@@ -24,6 +24,8 @@ import com.tarasantoniuk.finance.common.dto.PageMetadata;
 import com.tarasantoniuk.finance.common.dto.PageResponse;
 import com.tarasantoniuk.finance.common.exception.ResourceAlreadyExistsException;
 import com.tarasantoniuk.finance.common.exception.ResourceNotFoundException;
+import com.tarasantoniuk.finance.core.contract.enums.ContractType;
+import com.tarasantoniuk.finance.core.contract.service.ContractService;
 import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
 import com.tarasantoniuk.finance.core.counterparty.repository.CounterpartyRepository;
 import com.tarasantoniuk.finance.core.currency.entity.Currency;
@@ -53,6 +55,7 @@ public class BankPaymentService {
     private final BankAccountTransactionService transactionService;
     private final BankAccountBalanceService balanceService;
     private final SettlementService settlementService;
+    private final ContractService contractService;
     private final OrganizationSecurityContext orgContext;
 
     public BankPaymentService(
@@ -65,6 +68,7 @@ public class BankPaymentService {
             BankAccountTransactionService transactionService,
             BankAccountBalanceService balanceService,
             SettlementService settlementService,
+            ContractService contractService,
             OrganizationSecurityContext orgContext) {
         this.bankPaymentRepository = bankPaymentRepository;
         this.bankPaymentMapper = bankPaymentMapper;
@@ -75,6 +79,7 @@ public class BankPaymentService {
         this.transactionService = transactionService;
         this.balanceService = balanceService;
         this.settlementService = settlementService;
+        this.contractService = contractService;
         this.orgContext = orgContext;
     }
 
@@ -325,7 +330,7 @@ public class BankPaymentService {
 
     private static SettlementKey settlementKey(BankPayment payment) {
         return new SettlementKey(payment.getOrganization().getId(), payment.getCounterparty().getId(),
-                payment.getCurrency().getId());
+                payment.getContract().getId(), payment.getCurrency().getId());
     }
 
     private static DocumentRef settlementRef(BankPayment payment) {
@@ -402,6 +407,10 @@ public class BankPaymentService {
                         "Organization not found with id: " + requestDto.getOrganizationId()
                 ));
         payment.setOrganization(organization);
+
+        payment.setContract(contractService.resolveForSettlement(requestDto.getPaymentType().settlesSupplierDebt(),
+                requestDto.getContractId(), organization.getId(), requestDto.getCounterpartyId(),
+                ContractType.SUPPLIER, requestDto.getCurrencyId()));
     }
 
     private <T> PageResponse<T> buildPageResponse(Page<?> page, List<T> content) {

@@ -2,6 +2,9 @@ package com.tarasantoniuk.finance.core.common;
 
 import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
 import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty.CounterpartyType;
+import com.tarasantoniuk.finance.core.contract.entity.Contract;
+import com.tarasantoniuk.finance.core.contract.enums.ContractType;
+import com.tarasantoniuk.finance.core.contract.repository.ContractRepository;
 import com.tarasantoniuk.finance.core.counterparty.repository.CounterpartyRepository;
 import com.tarasantoniuk.finance.core.country.entity.Country;
 import com.tarasantoniuk.finance.core.country.repository.CountryRepository;
@@ -11,6 +14,8 @@ import com.tarasantoniuk.finance.core.organization.entity.Organization;
 import com.tarasantoniuk.finance.core.organization.repository.OrganizationRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+
+import java.time.LocalDate;
 
 /**
  * Factory for creating core domain entities in integration tests.
@@ -31,6 +36,9 @@ public class TestDataFactoryCore {
 
     @Autowired
     private CounterpartyRepository counterpartyRepository;
+
+    @Autowired
+    private ContractRepository contractRepository;
 
     // ==================== Countries ====================
 
@@ -190,6 +198,24 @@ public class TestDataFactoryCore {
         counterparty.setType(type);
         counterparty.setIsActive(true);
         return counterpartyRepository.save(counterparty);
+    }
+
+    /**
+     * Creates an active contract without a fixed currency
+     */
+    public Contract createContract(Organization organization, Counterparty counterparty, ContractType type) {
+        Contract contract = new Contract();
+        contract.setOrganization(organization);
+        contract.setCounterparty(counterparty);
+        contract.setType(type);
+        contract.setNumber(type + "-" + counterparty.getId() + "-" + System.nanoTime());
+        contract.setContractDate(LocalDate.of(2026, 1, 1));
+        contract.setIsActive(true);
+        return contractRepository.save(contract);
+    }
+
+    public Contract createSupplierContract(Organization organization, Counterparty supplier) {
+        return createContract(organization, supplier, ContractType.SUPPLIER);
     }
 
     public CurrencyRepository getCurrencyRepository() {

@@ -1,6 +1,7 @@
 package com.tarasantoniuk.finance.purchase.purchaseinvoice.entity;
 
 import com.tarasantoniuk.finance.common.document.entity.BaseDocument;
+import com.tarasantoniuk.finance.core.contract.entity.Contract;
 import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
 import com.tarasantoniuk.finance.core.currency.entity.Currency;
 import com.tarasantoniuk.finance.core.item.enums.VatCategory;
@@ -60,6 +61,11 @@ public class PurchaseInvoice extends BaseDocument {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "supplier_id", nullable = false)
     private Counterparty supplier;
+
+    /** BT-12 Contract reference; settlements are kept per contract. */
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "contract_id", nullable = false)
+    private Contract contract;
 
     /** BT-1 */
     @Column(name = "supplier_invoice_number", nullable = false, length = 50)
@@ -149,6 +155,14 @@ public class PurchaseInvoice extends BaseDocument {
 
     public Long getId() {
         return id;
+    }
+
+    public Contract getContract() {
+        return contract;
+    }
+
+    public void setContract(Contract contract) {
+        this.contract = contract;
     }
 
     public Counterparty getSupplier() {

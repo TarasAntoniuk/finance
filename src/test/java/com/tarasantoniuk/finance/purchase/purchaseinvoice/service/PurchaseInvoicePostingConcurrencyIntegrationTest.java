@@ -4,6 +4,7 @@ import com.tarasantoniuk.finance.common.BaseIntegrationTest;
 import com.tarasantoniuk.finance.common.document.exception.InvalidDocumentStatusException;
 import com.tarasantoniuk.finance.core.common.TestDataCleanerCore;
 import com.tarasantoniuk.finance.core.common.TestDataFactoryCore;
+import com.tarasantoniuk.finance.core.contract.entity.Contract;
 import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
 import com.tarasantoniuk.finance.core.currency.entity.Currency;
 import com.tarasantoniuk.finance.core.item.entity.Item;
@@ -67,7 +68,9 @@ class PurchaseInvoicePostingConcurrencyIntegrationTest extends BaseIntegrationTe
         item.setVatRate(new BigDecimal("20.00"));
         itemRepository.save(item);
 
-        invoiceId = invoiceService.create(new PurchaseInvoiceRequest(organization.getId(), supplier.getId(), "INV-1",
+        Contract contract = factoryCore.createSupplierContract(organization, supplier);
+        invoiceId = invoiceService.create(new PurchaseInvoiceRequest(organization.getId(), supplier.getId(),
+                contract.getId(), "INV-1",
                 LocalDate.now(), LocalDate.now().plusDays(30), null, currency.getId(), null, null,
                 List.of(new PurchaseInvoiceLineRequest(item.getId(), null, BigDecimal.ONE, null,
                         new BigDecimal("100.00"), null, null)))).id();

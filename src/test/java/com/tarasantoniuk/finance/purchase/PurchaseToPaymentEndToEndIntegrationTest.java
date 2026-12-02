@@ -16,6 +16,7 @@ import com.tarasantoniuk.finance.common.BaseIntegrationTest;
 import com.tarasantoniuk.finance.common.document.enums.DocumentStatus;
 import com.tarasantoniuk.finance.core.common.TestDataCleanerCore;
 import com.tarasantoniuk.finance.core.common.TestDataFactoryCore;
+import com.tarasantoniuk.finance.core.contract.entity.Contract;
 import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
 import com.tarasantoniuk.finance.core.country.entity.Country;
 import com.tarasantoniuk.finance.core.currency.entity.Currency;
@@ -66,6 +67,7 @@ class PurchaseToPaymentEndToEndIntegrationTest extends BaseIntegrationTest {
 
     private Organization organization;
     private Counterparty supplier;
+    private Contract contract;
     private Currency currency;
     private BankAccount account;
     private Item consulting;
@@ -78,6 +80,7 @@ class PurchaseToPaymentEndToEndIntegrationTest extends BaseIntegrationTest {
         currency = factoryCore.createUAH();
         organization = factoryCore.createDefaultOrganization(country);
         supplier = factoryCore.createSupplierCounterparty();
+        contract = factoryCore.createSupplierContract(organization, supplier);
         Bank bank = factoryBanking.createPrivatBank(country);
         account = factoryBanking.createOrganizationBankAccount(bank, currency, organization);
         consulting = new Item();
@@ -153,12 +156,14 @@ class PurchaseToPaymentEndToEndIntegrationTest extends BaseIntegrationTest {
     private long supplierRefund(String amount) {
         BankReceipt refund = factoryBanking.createBankReceipt(account, supplier, currency, organization, new BigDecimal(amount));
         refund.setReceiptType(ReceiptType.SUPPLIER_REFUND);
+        refund.setContract(contract);
         refund.setTransactionDateTime(LocalDateTime.now().minusSeconds(30));
         return receiptRepository.save(refund).getId();
     }
 
     private long postedInvoice(String number, String hours, int dueInDays) {
-        long id = invoiceService.create(new PurchaseInvoiceRequest(organization.getId(), supplier.getId(), number,
+        long id = invoiceService.create(new PurchaseInvoiceRequest(organization.getId(), supplier.getId(),
+                contract.getId(), number,
                 LocalDate.now().minusDays(1), LocalDate.now().plusDays(dueInDays), null, currency.getId(), null, null,
                 List.of(new PurchaseInvoiceLineRequest(consulting.getId(), null, new BigDecimal(hours), null,
                         new BigDecimal("100.00"), null, null)))).id();
@@ -170,6 +175,7 @@ class PurchaseToPaymentEndToEndIntegrationTest extends BaseIntegrationTest {
         BankPaymentRequestDto request = new BankPaymentRequestDto();
         request.setAccountId(account.getId());
         request.setCounterpartyId(supplier.getId());
+        request.setContractId(contract.getId());
         request.setCurrencyId(currency.getId());
         request.setOrganizationId(organization.getId());
         request.setTransactionDateTime(LocalDateTime.now().minusMinutes(1));

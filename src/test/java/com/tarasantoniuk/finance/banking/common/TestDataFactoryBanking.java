@@ -14,6 +14,8 @@ import com.tarasantoniuk.finance.banking.bankreceipt.enums.ReceiptType;
 import com.tarasantoniuk.finance.banking.bankreceipt.repository.BankReceiptRepository;
 import com.tarasantoniuk.finance.banking.bankreceipt.service.BankReceiptService;
 import com.tarasantoniuk.finance.common.document.enums.DocumentStatus;
+import com.tarasantoniuk.finance.core.common.TestDataFactoryCore;
+import com.tarasantoniuk.finance.core.contract.entity.Contract;
 import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
 import com.tarasantoniuk.finance.core.country.entity.Country;
 import com.tarasantoniuk.finance.core.currency.entity.Currency;
@@ -44,6 +46,9 @@ public class TestDataFactoryBanking {
 
     @Autowired
     private BankPaymentRepository bankPaymentRepository;
+
+    @Autowired
+    private TestDataFactoryCore factoryCore;
 
     @Autowired
     private BankReceiptService bankReceiptService;
@@ -388,6 +393,7 @@ public class TestDataFactoryBanking {
         payment.setOrganization(organization);
         payment.setStatus(DocumentStatus.DRAFT);
         payment.setDescription("Test payment");
+        payment.setContract(supplierContract(organization, counterparty));
         return bankPaymentRepository.save(payment);
     }
 
@@ -413,6 +419,7 @@ public class TestDataFactoryBanking {
         );
 
         payment.setExternalTransactionId(externalTransactionId);
+        payment.setContract(supplierContract(organization, counterparty));
         return bankPaymentRepository.save(payment);
     }
 
@@ -494,5 +501,12 @@ public class TestDataFactoryBanking {
         long counter = accountNumberCounter.incrementAndGet();
         String accountPart = String.format("%027d", id * 1000000 + counter);
         return countryCode + accountPart;
+    }
+
+    /**
+     * Supplier payments write settlements, which are kept per contract.
+     */
+    private Contract supplierContract(Organization organization, Counterparty counterparty) {
+        return factoryCore.createSupplierContract(organization, counterparty);
     }
 }

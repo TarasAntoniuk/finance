@@ -1,5 +1,6 @@
 package com.tarasantoniuk.finance.core.common;
 
+import com.tarasantoniuk.finance.core.contract.repository.ContractRepository;
 import com.tarasantoniuk.finance.core.counterparty.repository.CounterpartyRepository;
 import com.tarasantoniuk.finance.core.country.repository.CountryRepository;
 import com.tarasantoniuk.finance.core.currency.repository.CurrencyRepository;
@@ -44,6 +45,9 @@ public class TestDataCleanerCore {
     @Autowired
     private SettlementOpenItemRepository settlementOpenItemRepository;
 
+    @Autowired
+    private ContractRepository contractRepository;
+
     /**
      * Deletes all core domain test data in correct order
      * CRITICAL ORDER (most dependent first):
@@ -59,6 +63,7 @@ public class TestDataCleanerCore {
         itemRepository.deleteAllInBatch();
         settlementMovementRepository.deleteAllInBatch();
         settlementOpenItemRepository.deleteAllInBatch();
+        contractRepository.deleteAllInBatch();
         counterpartyRepository.deleteAllInBatch();
         organizationRepository.deleteAllInBatch();
         currencyRepository.deleteAllInBatch();

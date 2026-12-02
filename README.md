@@ -208,9 +208,11 @@ mvn spring-boot:run
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|
 | GET/POST | `/api/items` | GET: any, POST: USER/ADMIN | Search and create catalog items |
+| GET/POST | `/api/contracts` | GET: any, POST: USER/ADMIN | Contracts with suppliers and customers |
 | GET/POST | `/api/purchase-invoices` | GET: any, POST: USER/ADMIN | Search and create draft purchase invoices |
 | POST | `/api/purchase-invoices/{id}/post` | USER/ADMIN | Open the debt to the supplier |
 | POST | `/api/purchase-invoices/{id}/unpost` | USER/ADMIN | Reverse it (409 while payments are allocated) |
+| GET | `/api/settlements/balances` | Any | Balance by counterparty, contract and settlement document |
 | GET | `/api/settlements/payables` | Any | Balance and overdue amount per counterparty |
 | GET | `/api/settlements/counterparties/{id}/open-items` | Any | Unpaid invoices and prepayments |
 

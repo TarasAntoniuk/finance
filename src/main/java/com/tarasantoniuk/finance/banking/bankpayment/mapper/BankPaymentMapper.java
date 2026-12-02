@@ -28,11 +28,14 @@ public interface BankPaymentMapper {
     @Mapping(target = "createdAt", ignore = true)
     @Mapping(target = "updatedAt", ignore = true)
     @Mapping(target = "allocations", ignore = true)
+    @Mapping(target = "contract", ignore = true)
     BankPayment toEntity(BankPaymentRequestDto requestDto);
 
     /**
      * Map entity to response DTO
      */
+    @Mapping(target = "contractId", source = "contract.id")
+    @Mapping(target = "contractNumber", source = "contract.number")
     BankPaymentResponseDto toResponseDto(BankPayment payment);
 
     /**
@@ -50,6 +53,7 @@ public interface BankPaymentMapper {
     @Mapping(target = "createdAt", ignore = true)
     @Mapping(target = "updatedAt", ignore = true)
     @Mapping(target = "allocations", ignore = true)
+    @Mapping(target = "contract", ignore = true)
     void updateEntityFromDto(BankPaymentRequestDto requestDto, @MappingTarget BankPayment payment);
 
     default InvoiceAllocationDto toAllocationDto(BankPaymentAllocation allocation) {

@@ -32,6 +32,12 @@ public class BankPaymentRequestDto extends BaseBankPaymentDto {
     private Long counterpartyBankAccountId;
 
     @Schema(
+            description = "Contract with the counterparty; required for SUPPLIER_PAYMENT and CONTRACTOR_PAYMENT (an active SUPPLIER contract), must be empty for the other types",
+            example = "3"
+    )
+    private Long contractId;
+
+    @Schema(
             description = "ID of the currency for the transaction",
             example = "2",
             required = true
@@ -63,6 +69,14 @@ public class BankPaymentRequestDto extends BaseBankPaymentDto {
 
     public void setCounterpartyId(Long counterpartyId) {
         this.counterpartyId = counterpartyId;
+    }
+
+    public Long getContractId() {
+        return contractId;
+    }
+
+    public void setContractId(Long contractId) {
+        this.contractId = contractId;
     }
 
     public Long getCounterpartyBankAccountId() {

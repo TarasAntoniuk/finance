@@ -18,6 +18,7 @@ public interface PurchaseInvoiceRepository extends JpaRepository<PurchaseInvoice
             SELECT DISTINCT i FROM PurchaseInvoice i
             JOIN FETCH i.organization
             JOIN FETCH i.supplier
+            JOIN FETCH i.contract
             JOIN FETCH i.currency
             LEFT JOIN FETCH i.lines l
             LEFT JOIN FETCH l.item
@@ -36,6 +37,7 @@ public interface PurchaseInvoiceRepository extends JpaRepository<PurchaseInvoice
             SELECT i FROM PurchaseInvoice i
             JOIN FETCH i.organization
             JOIN FETCH i.supplier
+            JOIN FETCH i.contract
             JOIN FETCH i.currency
             WHERE (:organizationId IS NULL OR i.organization.id = :organizationId)
               AND (:supplierId IS NULL OR i.supplier.id = :supplierId)

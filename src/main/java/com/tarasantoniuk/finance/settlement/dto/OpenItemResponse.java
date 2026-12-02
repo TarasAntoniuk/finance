@@ -1,5 +1,6 @@
 package com.tarasantoniuk.finance.settlement.dto;
 
+import com.tarasantoniuk.finance.core.contract.enums.ContractType;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.math.BigDecimal;
@@ -10,6 +11,10 @@ public record OpenItemResponse(
         @Schema(description = "PurchaseInvoice for an invoice, BankPayment for a prepayment", example = "PurchaseInvoice")
         String documentType,
         Long documentId,
+        Long contractId,
+        @Schema(example = "2026/15")
+        String contractNumber,
+        ContractType contractType,
         @Schema(example = "UAH")
         String currencyCode,
         LocalDate documentDate,
