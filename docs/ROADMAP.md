@@ -69,24 +69,28 @@ Planned features and enhancements for the Financial Accounting System.
 
 - Spring Boot 4.2 upgrade ✅
 - Per-client rate limiting and forwarded-header hardening ✅
-- Balance snapshot correctness (unpost invalidation, nightly job transactions) ✅
-- Row locks against concurrent posting ✅
+- Balance correctness: snapshot invalidation, nightly job transactions, row locks, never-negative rule ✅
 - Production configuration cleanup ✅
+- Item catalog, purchase invoices (EN 16931), counterparty settlements with invoice allocation ✅
+- Supplier and contractor payments in settlements ✅
 
 ---
 
 ## Next Priority
 
-### 🧾 Purchase Invoices & Counterparty Settlements
-- Purchase invoice for services received from suppliers, with fields aligned to EN 16931 (European e-invoicing)
-- Item catalog (services now, goods later) used by invoice lines
-- Counterparty settlements: how much is owed to whom, per organization and currency
-- Supplier payments reduce the debt; balance and turnover reports for settlements
-- A shared accumulation-register mechanism for bank balances and settlements, replacing the bank-specific event and snapshot code
+### 🧾 Settlements, next steps
+- Contracts as an extra settlement key (debt per counterparty and contract)
+- Refunds received from suppliers
+- Ageing report by due date buckets
+- Import of EN 16931 / Peppol UBL invoices
+- Sales invoices and receivables on the same mechanism
 
 ### 📦 Inventory & Lot Accounting
-- Goods balances per warehouse
-- Lot (batch) accounting on the same register mechanism
+- Goods balances per warehouse, using the item catalog
+- Lot (batch) accounting
+
+### 🖥️ Frontend
+- finance-ui is being rewritten in Angular
 
 ### 🧑‍💻 Services Catalog
 - IT consulting services with hourly / daily / monthly rates and developer level tiers

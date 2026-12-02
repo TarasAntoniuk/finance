@@ -11,7 +11,14 @@ The project follows modular development: **Core Module** (foundation), **Banking
 ### Platform, Banking and Security
 
 #### [0.0.8] - Unreleased
-**Spring Boot 4.2, balance correctness, production hardening**
+**Spring Boot 4.2, purchases and counterparty settlements, balance correctness, production hardening**
+
+**Added — Purchases and Settlements:**
+- **Item catalog** (`/api/items`) — services and goods with UN/ECE Recommendation 20 unit codes and EN 16931 VAT category and rate; the rate must match the category (#47).
+- **Counterparty settlements** (`/api/settlements`) — append-only movements plus open items per invoice; payments settle listed invoices, otherwise the oldest due date first, and the remainder becomes a prepayment; reversal is refused while other documents depend on a document; all postings for one counterparty are serialised by a row lock (#48).
+- **Purchase invoices** (`/api/purchase-invoices`) — EN 16931 fields; totals and the VAT breakdown are computed from the lines, VAT rounded once per category and rate; posting opens the debt and consumes prepayments (#49).
+- **Supplier payments in settlements** — `SUPPLIER_PAYMENT` and `CONTRACTOR_PAYMENT` reduce the supplier's debt, with optional explicit invoice allocations stored on the payment (#50, #52).
+- **OpenAPI** — every endpoint documents 401/403/400/404 with the shared `ErrorResponse` schema, the purchase invoice has a request example, bank posting rules (409/422) are described accurately, and the API version comes from the build.
 
 **Fixed — Banking:**
 - **Unpost did not invalidate balance snapshots.** The reversal event carries the original date, but only `post` invalidated snapshots. Unposting an old document after the nightly recalculation left its amount in the balance. Invalidation now happens in the single method that writes events, for post, reversal and repost alike (#38).
@@ -20,6 +27,7 @@ The project follows modular development: **Core Module** (foundation), **Banking
 - **The nightly job processed counterparty-held accounts**, resolving an organization by the counterparty's id. Only organization accounts are processed now (#39).
 - **Recalculation skipped the snapshot of the backdated day itself** (#39).
 - **Concurrent posting.** A double-clicked post wrote two events, and two simultaneous payments could overdraw the account. Post and unpost now lock the document row and the bank account row (#40).
+- **The balance could go negative** through a backdated payment, a payment ahead of a posted future-dated payment, or the unpost of a receipt that funded a later payment. The balance may now never be negative on any date; the check is one indexed SQL query (about 1.5 ms for a typical payment on 1M events) (#46).
 
 **Fixed — API and Security:**
 - **Auth rate limit was one global bucket**; five requests from anyone locked sign-in for everyone. It is now per client address (#37).
@@ -31,7 +39,8 @@ The project follows modular development: **Core Module** (foundation), **Banking
 - ECB client moved from the deprecated `RestTemplate` to `RestClient` (#35).
 - Production profile: no SQL or DEBUG logging, `include-message=never`, `open-in-view=false`, no explicit dialect; the Hibernate statistics endpoint exists only in the `dev` profile (#42).
 - Repository hygiene: `.mcp.json` untracked, debug workflows and the unused `AbstractSnapshotScheduler` removed, `exeption` packages renamed, English-only comments (#43).
-- Coverage: 1240+ test methods across 78 test files.
+- Documentation aligned with the code (#44); the coverage gate now actually runs in CI (#45); Markdown line breaks fixed (#51).
+- Coverage: 1320+ test methods across 90 test files.
 
 ---
 

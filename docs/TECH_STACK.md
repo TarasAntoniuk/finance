@@ -115,7 +115,7 @@
     - Code coverage reports
     - Maven plugin integration
     - Gate in the `ci` Maven profile: 80% line, 75% branch coverage, enforced in CI
-    - 1240+ test methods across 78 test files
+    - 1320+ test methods across 90 test files
 
 ---
 
