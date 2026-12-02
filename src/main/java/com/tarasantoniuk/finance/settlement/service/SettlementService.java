@@ -11,6 +11,7 @@ import com.tarasantoniuk.finance.settlement.exception.SettlementAllocationExcept
 import com.tarasantoniuk.finance.settlement.exception.SettlementConflictException;
 import com.tarasantoniuk.finance.settlement.model.DocumentRef;
 import com.tarasantoniuk.finance.settlement.model.PaymentAllocation;
+import com.tarasantoniuk.finance.settlement.model.SettlementDirection;
 import com.tarasantoniuk.finance.settlement.model.SettlementKey;
 import com.tarasantoniuk.finance.settlement.repository.SettlementMovementRepository;
 import com.tarasantoniuk.finance.settlement.repository.SettlementOpenItemRepository;
@@ -27,8 +28,12 @@ import java.util.stream.Collectors;
 
 /**
  * Writes counterparty settlements. Called by the services of documents that change what is owed:
- * purchase invoices (we owe more), supplier payments (we owe less), supplier refunds (prepayment returned).
- * Every posting is kept per contract: allocation and offsets never cross contracts.
+ * invoices (the debt grows), payments (the debt shrinks, the rest is an advance) and refunds (an advance
+ * is returned). Every posting is kept per contract: allocation and offsets never cross contracts.
+ * <p>
+ * The contract's type gives the direction ({@link SettlementDirection}): under a SUPPLIER contract the
+ * organization is the debtor, under a CUSTOMER contract the counterparty is. Allocation is the same for
+ * both; only the sign of the stored amounts differs.
  * <p>
  * Every write locks the counterparty row first, so postings for one counterparty are serialised.
  * Movements are append-only; reversal writes storno rows. Open items are kept in step in the
@@ -68,9 +73,10 @@ public class SettlementService {
         requirePositive(amount, "Invoice amount");
         lockCounterparty(key.counterpartyId());
 
+        SettlementDirection direction = direction(key);
         SettlementDocument invoiceDocument = new SettlementDocument(invoice, dateTime.toLocalDate(), dueDate);
-        write(key, invoiceDocument, dateTime, amount, invoice, null);
-        offsetPrepayments(key, invoiceDocument, dateTime, amount);
+        write(key, invoiceDocument, dateTime, direction.stored(amount), invoice, null);
+        offsetPrepayments(key, direction, invoiceDocument, dateTime, amount);
     }
 
     /**
@@ -83,35 +89,37 @@ public class SettlementService {
         requirePositive(amount, "Payment amount");
         lockCounterparty(key.counterpartyId());
 
+        SettlementDirection direction = direction(key);
         BigDecimal remaining = allocations.isEmpty()
-                ? allocateOldestFirst(key, payment, dateTime, amount)
-                : allocateExplicitly(key, payment, dateTime, amount, allocations);
+                ? allocateOldestFirst(key, direction, payment, dateTime, amount)
+                : allocateExplicitly(key, direction, payment, dateTime, amount, allocations);
 
         if (remaining.signum() > 0) {
             SettlementDocument prepayment = new SettlementDocument(payment, dateTime.toLocalDate(), null);
-            write(key, prepayment, dateTime, remaining.negate(), payment, null);
+            write(key, prepayment, dateTime, direction.stored(remaining.negate()), payment, null);
         }
     }
 
     /**
-     * Money a supplier returns closes unused prepayments, oldest first. A refund larger than the
-     * prepayments is refused: without a credit note there is nothing else for it to settle.
+     * Money returned for an advance (a supplier returning our prepayment, or the organization returning a
+     * customer's advance) closes unused advances, oldest first. A refund larger than the advances is
+     * refused: without a credit note there is nothing else for it to settle.
      */
     public void postRefund(SettlementKey key, DocumentRef refund, LocalDateTime dateTime, BigDecimal amount) {
         requirePositive(amount, "Refund amount");
         lockCounterparty(key.counterpartyId());
 
-        List<SettlementOpenItem> prepayments = openItemRepository.findPrepayments(
-                key.organizationId(), key.counterpartyId(), key.contractId(), key.currencyId());
-        ensureRefundCovered(refund, amount, prepayments);
+        SettlementDirection direction = direction(key);
+        List<SettlementOpenItem> prepayments = findPrepayments(key, direction);
+        ensureRefundCovered(refund, amount, prepayments, direction);
 
         BigDecimal remaining = amount;
         for (SettlementOpenItem prepayment : prepayments) {
             if (remaining.signum() == 0) {
                 break;
             }
-            BigDecimal part = remaining.min(prepayment.getOpenAmount().negate());
-            write(key, SettlementDocument.of(prepayment), dateTime, part, refund, null);
+            BigDecimal part = remaining.min(direction.debt(prepayment.getOpenAmount()).negate());
+            write(key, SettlementDocument.of(prepayment), dateTime, direction.stored(part), refund, null);
             remaining = remaining.subtract(part);
         }
     }
@@ -140,79 +148,98 @@ public class SettlementService {
                 .forEach(this::writeStorno);
     }
 
-    private BigDecimal allocateOldestFirst(SettlementKey key, DocumentRef payment,
+    private BigDecimal allocateOldestFirst(SettlementKey key, SettlementDirection direction, DocumentRef payment,
                                            LocalDateTime dateTime, BigDecimal amount) {
         BigDecimal remaining = amount;
-        for (SettlementOpenItem invoice : openItemRepository.findUnpaid(
-                key.organizationId(), key.counterpartyId(), key.contractId(), key.currencyId())) {
+        for (SettlementOpenItem invoice : openItemRepository.findUnpaid(key.organizationId(),
+                key.counterpartyId(), key.contractId(), key.currencyId(), direction.sign())) {
             if (remaining.signum() == 0) {
                 break;
             }
-            BigDecimal part = remaining.min(invoice.getOpenAmount());
-            write(key, SettlementDocument.of(invoice), dateTime, part.negate(), payment, null);
+            BigDecimal part = remaining.min(direction.debt(invoice.getOpenAmount()));
+            write(key, SettlementDocument.of(invoice), dateTime, direction.stored(part.negate()), payment, null);
             remaining = remaining.subtract(part);
         }
         return remaining;
     }
 
-    private BigDecimal allocateExplicitly(SettlementKey key, DocumentRef payment, LocalDateTime dateTime,
-                                          BigDecimal amount, List<PaymentAllocation> allocations) {
+    private BigDecimal allocateExplicitly(SettlementKey key, SettlementDirection direction, DocumentRef payment,
+                                          LocalDateTime dateTime, BigDecimal amount,
+                                          List<PaymentAllocation> allocations) {
         BigDecimal allocated = BigDecimal.ZERO;
         for (PaymentAllocation allocation : allocations) {
             requirePositive(allocation.amount(), "Allocation amount");
-            SettlementOpenItem invoice = findAllocatableInvoice(key, allocation);
+            SettlementOpenItem invoice = findAllocatableInvoice(key, direction, allocation);
             allocated = allocated.add(allocation.amount());
             if (allocated.compareTo(amount) > 0) {
                 throw new SettlementAllocationException(
                         "Allocations exceed the payment amount " + amount);
             }
-            write(key, SettlementDocument.of(invoice), dateTime, allocation.amount().negate(), payment, null);
+            write(key, SettlementDocument.of(invoice), dateTime, direction.stored(allocation.amount().negate()),
+                    payment, null);
         }
         return amount.subtract(allocated);
     }
 
-    private SettlementOpenItem findAllocatableInvoice(SettlementKey key, PaymentAllocation allocation) {
+    private SettlementOpenItem findAllocatableInvoice(SettlementKey key, SettlementDirection direction,
+                                                      PaymentAllocation allocation) {
         DocumentRef document = allocation.settlementDocument();
         SettlementOpenItem invoice = openItemRepository
                 .findBySettlementDocumentTypeAndSettlementDocumentId(document.type(), document.id())
-                .filter(item -> item.getOpenAmount().signum() > 0)
-                .orElseThrow(() -> new SettlementAllocationException(
-                        document.type() + " #" + document.id() + " has no unpaid amount"));
+                .orElseThrow(() -> noUnpaidAmount(document));
         if (!belongsTo(invoice, key)) {
             throw new SettlementAllocationException(document.type() + " #" + document.id()
                     + " belongs to another organization, counterparty, contract or currency");
         }
-        if (allocation.amount().compareTo(invoice.getOpenAmount()) > 0) {
+        BigDecimal unpaid = direction.debt(invoice.getOpenAmount());
+        if (unpaid.signum() <= 0) {
+            throw noUnpaidAmount(document);
+        }
+        if (allocation.amount().compareTo(unpaid) > 0) {
             throw new SettlementAllocationException("Allocation " + allocation.amount() + " exceeds the unpaid "
-                    + invoice.getOpenAmount() + " of " + document.type() + " #" + document.id());
+                    + unpaid + " of " + document.type() + " #" + document.id());
         }
         return invoice;
     }
 
-    private void offsetPrepayments(SettlementKey key, SettlementDocument invoice,
+    private void offsetPrepayments(SettlementKey key, SettlementDirection direction, SettlementDocument invoice,
                                    LocalDateTime dateTime, BigDecimal invoiceAmount) {
         BigDecimal remaining = invoiceAmount;
-        for (SettlementOpenItem prepayment : openItemRepository.findPrepayments(
-                key.organizationId(), key.counterpartyId(), key.contractId(), key.currencyId())) {
+        for (SettlementOpenItem prepayment : findPrepayments(key, direction)) {
             if (remaining.signum() == 0) {
                 break;
             }
-            BigDecimal part = remaining.min(prepayment.getOpenAmount().negate());
-            write(key, invoice, dateTime, part.negate(), invoice.ref(), null);
-            write(key, SettlementDocument.of(prepayment), dateTime, part, invoice.ref(), null);
+            BigDecimal part = remaining.min(direction.debt(prepayment.getOpenAmount()).negate());
+            write(key, invoice, dateTime, direction.stored(part.negate()), invoice.ref(), null);
+            write(key, SettlementDocument.of(prepayment), dateTime, direction.stored(part), invoice.ref(), null);
             remaining = remaining.subtract(part);
         }
     }
 
+    private static SettlementAllocationException noUnpaidAmount(DocumentRef document) {
+        return new SettlementAllocationException(document.type() + " #" + document.id() + " has no unpaid amount");
+    }
+
     private static void ensureRefundCovered(DocumentRef refund, BigDecimal amount,
-                                            List<SettlementOpenItem> prepayments) {
+                                            List<SettlementOpenItem> prepayments, SettlementDirection direction) {
         BigDecimal prepaid = prepayments.stream()
-                .map(prepayment -> prepayment.getOpenAmount().negate())
+                .map(prepayment -> direction.debt(prepayment.getOpenAmount()).negate())
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         if (amount.compareTo(prepaid) > 0) {
             throw new SettlementConflictException(refund.type() + " #" + refund.id() + " refunds " + amount
-                    + " but the unused prepayments to this supplier are " + prepaid);
+                    + " but the unused prepayments under this contract are " + prepaid);
         }
+    }
+
+    private List<SettlementOpenItem> findPrepayments(SettlementKey key, SettlementDirection direction) {
+        return openItemRepository.findPrepayments(key.organizationId(), key.counterpartyId(), key.contractId(),
+                key.currencyId(), direction.sign());
+    }
+
+    private SettlementDirection direction(SettlementKey key) {
+        return contractRepository.findById(key.contractId())
+                .map(contract -> SettlementDirection.of(contract.getType()))
+                .orElseThrow(() -> new ResourceNotFoundException("Contract", "id", key.contractId()));
     }
 
     private void ensureNotSettledByOtherDocuments(DocumentRef source) {

@@ -10,11 +10,8 @@ import com.tarasantoniuk.finance.core.contract.service.ContractService;
 import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
 import com.tarasantoniuk.finance.core.counterparty.repository.CounterpartyRepository;
 import com.tarasantoniuk.finance.core.currency.repository.CurrencyRepository;
-import com.tarasantoniuk.finance.core.item.entity.Item;
-import com.tarasantoniuk.finance.core.item.exception.ItemNotFoundException;
-import com.tarasantoniuk.finance.core.item.repository.ItemRepository;
+import com.tarasantoniuk.finance.core.invoice.service.InvoiceLineFactory;
 import com.tarasantoniuk.finance.core.organization.repository.OrganizationRepository;
-import com.tarasantoniuk.finance.purchase.purchaseinvoice.dto.PurchaseInvoiceLineRequest;
 import com.tarasantoniuk.finance.purchase.purchaseinvoice.dto.PurchaseInvoiceRequest;
 import com.tarasantoniuk.finance.purchase.purchaseinvoice.dto.PurchaseInvoiceResponse;
 import com.tarasantoniuk.finance.purchase.purchaseinvoice.dto.PurchaseInvoiceSummary;
@@ -36,8 +33,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.List;
 
 /**
  * Purchase invoices: DRAFT documents are edited freely; posting opens the debt to the supplier in
@@ -50,7 +45,7 @@ public class PurchaseInvoiceService {
     private final PurchaseInvoiceRepository invoiceRepository;
     private final CounterpartyRepository counterpartyRepository;
     private final CurrencyRepository currencyRepository;
-    private final ItemRepository itemRepository;
+    private final InvoiceLineFactory lineFactory;
     private final OrganizationRepository organizationRepository;
     private final SettlementService settlementService;
     private final ContractService contractService;
@@ -60,7 +55,7 @@ public class PurchaseInvoiceService {
     public PurchaseInvoiceService(PurchaseInvoiceRepository invoiceRepository,
                                   CounterpartyRepository counterpartyRepository,
                                   CurrencyRepository currencyRepository,
-                                  ItemRepository itemRepository,
+                                  InvoiceLineFactory lineFactory,
                                   OrganizationRepository organizationRepository,
                                   SettlementService settlementService,
                                   ContractService contractService,
@@ -69,7 +64,7 @@ public class PurchaseInvoiceService {
         this.invoiceRepository = invoiceRepository;
         this.counterpartyRepository = counterpartyRepository;
         this.currencyRepository = currencyRepository;
-        this.itemRepository = itemRepository;
+        this.lineFactory = lineFactory;
         this.organizationRepository = organizationRepository;
         this.settlementService = settlementService;
         this.contractService = contractService;
@@ -163,7 +158,7 @@ public class PurchaseInvoiceService {
                 : request.issueDate().atStartOfDay());
         invoice.setBuyerReference(request.buyerReference());
         invoice.setDescription(request.note());
-        invoice.replaceLines(toLines(request.lines()));
+        invoice.replaceLines(lineFactory.build(request.lines(), PurchaseInvoiceLine::new));
     }
 
     private Counterparty findSupplier(Long supplierId) {
@@ -176,39 +171,6 @@ public class PurchaseInvoiceService {
             throw new ValidationException("Counterparty " + supplier.getCode() + " is inactive");
         }
         return supplier;
-    }
-
-    private List<PurchaseInvoiceLine> toLines(List<PurchaseInvoiceLineRequest> requests) {
-        List<PurchaseInvoiceLine> lines = new ArrayList<>(requests.size());
-        for (int index = 0; index < requests.size(); index++) {
-            lines.add(toLine(requests.get(index), index + 1));
-        }
-        return lines;
-    }
-
-    private PurchaseInvoiceLine toLine(PurchaseInvoiceLineRequest request, int lineNumber) {
-        Item item = itemRepository.findById(request.itemId())
-                .orElseThrow(() -> new ItemNotFoundException(request.itemId()));
-        if (!Boolean.TRUE.equals(item.getIsActive())) {
-            throw new ValidationException("Line " + lineNumber + ": item " + item.getCode() + " is inactive");
-        }
-        if ((request.vatCategory() == null) != (request.vatRate() == null)) {
-            throw new ValidationException("Line " + lineNumber + ": give VAT category and rate together, or neither");
-        }
-
-        PurchaseInvoiceLine line = new PurchaseInvoiceLine();
-        line.setItem(item);
-        line.setDescription(request.description());
-        line.setQuantity(request.quantity());
-        line.setUnitPriceNet(request.unitPriceNet());
-        line.setUnitCode(request.unitCode() != null ? request.unitCode() : item.getUnitCode());
-        line.setVatCategory(request.vatCategory() != null ? request.vatCategory() : item.getVatCategory());
-        line.setVatRate(request.vatRate() != null ? request.vatRate() : item.getVatRate());
-        if (!line.getVatCategory().isConsistentWith(line.getVatRate())) {
-            throw new ValidationException("Line " + lineNumber + ": VAT category " + line.getVatCategory()
-                    + " does not allow rate " + line.getVatRate());
-        }
-        return line;
     }
 
     private PurchaseInvoice findForChange(Long id) {

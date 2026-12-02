@@ -212,8 +212,12 @@ mvn spring-boot:run
 | GET/POST | `/api/purchase-invoices` | GET: any, POST: USER/ADMIN | Search and create draft purchase invoices |
 | POST | `/api/purchase-invoices/{id}/post` | USER/ADMIN | Open the debt to the supplier |
 | POST | `/api/purchase-invoices/{id}/unpost` | USER/ADMIN | Reverse it (409 while payments are allocated) |
+| GET/POST | `/api/sales-invoices` | GET: any, POST: USER/ADMIN | Search and create draft sales invoices |
+| POST | `/api/sales-invoices/{id}/post` | USER/ADMIN | Assign the number, open the customer's debt |
+| POST | `/api/sales-invoices/{id}/unpost` | USER/ADMIN | Reverse it; the number is kept |
 | GET | `/api/settlements/balances` | Any | Balance by counterparty, contract and settlement document |
-| GET | `/api/settlements/payables` | Any | Balance and overdue amount per counterparty |
+| GET | `/api/settlements/payables` | Any | What the organization owes suppliers, with the overdue part |
+| GET | `/api/settlements/receivables` | Any | What customers owe the organization, with the overdue part |
 | GET | `/api/settlements/counterparties/{id}/open-items` | Any | Unpaid invoices and prepayments |
 
 Supplier payments: `POST /api/v1/bank-payments` with `paymentType` `SUPPLIER_PAYMENT` or `CONTRACTOR_PAYMENT` and optional `allocations: [{purchaseInvoiceId, amount}]`.  

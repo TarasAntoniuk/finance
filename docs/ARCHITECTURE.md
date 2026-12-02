@@ -55,6 +55,9 @@ com.tarasantoniuk.finance
 ├── purchase/                 (Purchase Module - Depends on Settlement and Core)
 │   └── purchaseinvoice/      Purchase invoice on EN 16931 fields
 │
+├── sales/                    (Sales Module - Depends on Settlement and Core)
+│   └── salesinvoice/         Sales invoice, numbered on posting
+│
 └── security/                 (Security Module - Cross-cutting)
     ├── auth/                 Register, login, Google sign-in, refresh, logout; per-client rate limit
     ├── jwt/                  JWT generation & validation, JwtAuthenticationFilter
@@ -380,9 +383,13 @@ Reports read only the open items, so their cost does not grow with history. Ever
 
 **Supplier refunds.** A `SUPPLIER_REFUND` receipt returns money the organization paid in advance. It closes the supplier's unused prepayments, oldest first. Money a supplier sends without a prepayment (a discount or a return after the invoice was paid) needs a credit note to reduce the debt first. Credit notes do not exist yet, so such a refund is refused with 409 instead of opening a false "we owe" balance. Plain `REFUND` (insurer, tax office, bank) stays outside settlements.
 
-**Contracts.** Every document that writes settlements references a contract of its organization and counterparty. A contract is typed: `SUPPLIER` for purchases, supplier payments and refunds; `CUSTOMER` for sales (next step). Allocation, prepayment offsets and refunds stay within one contract. `GET /api/settlements/balances` shows the counterparty's net balance, then each contract's balance, then its open documents. Documents entered before contracts were moved by migration V4 to a `SUPPLIER` contract "MAIN" per organization and counterparty.
+**Contracts.** Every document that writes settlements references a contract of its organization and counterparty. A contract is typed: `SUPPLIER` for purchases, supplier payments and refunds; `CUSTOMER` for sales. Allocation, prepayment offsets and refunds stay within one contract. `GET /api/settlements/balances` shows the counterparty's net balance, then each contract's balance, then its open documents. Documents entered before contracts were moved by migration V4 to a `SUPPLIER` contract "MAIN" per organization and counterparty.
 
-**Not yet:** sales invoices and receivables, purchase credit notes, ageing buckets, Peppol/UBL import.
+**Sales and receivables.** A sales invoice uses the same header, lines and VAT rules as a purchase invoice (shared `core.invoice`). Posting writes the customer's debt under a `CUSTOMER` contract. The contract type gives the direction (`SettlementDirection`): amounts are stored from the organization's side, so the customer's debt is negative and a customer advance positive. Allocation, advance offsets and refunds run the same code for both sides, in debt terms. `GET /api/settlements/receivables` shows what customers owe (positive), `/payables` what the organization owes suppliers; `/balances` nets both per counterparty.
+
+**Sales invoice numbers.** The first posting takes the next number of the organization and issue year from `sales_invoice_number_series` with one upsert. The counter row stays locked until the posting commits: concurrent postings wait, and a rolled-back posting returns its number. The number is kept after unposting, and a numbered draft cannot be deleted, so the series has no gaps.
+
+**Not yet:** customer receipts with allocation, refunds to customers, credit notes, ageing buckets, Peppol/UBL import.
 
 ## Design Decisions
 
@@ -443,6 +450,8 @@ Flyway owns the schema: versioned SQL scripts in `src/main/resources/db/migratio
 - `items` — catalog
 - `contracts` — contracts with suppliers and customers, per organization
 - `purchase_invoices`, `purchase_invoice_lines` — purchase documents
+- `sales_invoices`, `sales_invoice_lines` — sales documents
+- `sales_invoice_number_series` — gapless number counter per organization and year
 - `bank_payment_allocations` — explicit invoice allocations of supplier payments
 - `counterparty_settlement_movements` — append-only settlement records
 - `counterparty_settlement_open_items` — unpaid invoices and unused prepayments

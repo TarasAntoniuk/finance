@@ -1,5 +1,6 @@
 package com.tarasantoniuk.finance.purchase.purchaseinvoice.entity;
 
+import com.tarasantoniuk.finance.core.invoice.entity.VatBreakdown;
 import com.tarasantoniuk.finance.core.item.enums.VatCategory;
 import org.junit.jupiter.api.Test;
 

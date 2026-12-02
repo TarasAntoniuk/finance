@@ -2,6 +2,7 @@ package com.tarasantoniuk.finance.settlement.controller;
 
 import com.tarasantoniuk.finance.settlement.dto.CounterpartyBalance;
 import com.tarasantoniuk.finance.settlement.dto.CounterpartyPayable;
+import com.tarasantoniuk.finance.settlement.dto.CounterpartyReceivable;
 import com.tarasantoniuk.finance.settlement.dto.OpenItemResponse;
 import com.tarasantoniuk.finance.settlement.service.SettlementQueryService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -28,12 +29,21 @@ public class SettlementController {
     }
 
     @GetMapping("/payables")
-    @Operation(summary = "Balance per counterparty and currency",
-            description = "Positive balance: we owe; negative: prepaid. Overdue counts unpaid invoices past their due date.")
+    @Operation(summary = "What the organization owes suppliers, per counterparty and currency",
+            description = "SUPPLIER contracts only. Positive balance: we owe; negative: prepaid. Overdue counts unpaid invoices past their due date.")
     public ResponseEntity<List<CounterpartyPayable>> getPayables(
             @Parameter(description = "ADMIN only: limit to one organization")
             @RequestParam(required = false) Long organizationId) {
         return ResponseEntity.ok(settlementQueryService.getPayables(organizationId));
+    }
+
+    @GetMapping("/receivables")
+    @Operation(summary = "What customers owe the organization, per counterparty and currency",
+            description = "CUSTOMER contracts only. Positive balance: the customer owes; negative: paid in advance. Overdue counts unpaid sales invoices past their due date.")
+    public ResponseEntity<List<CounterpartyReceivable>> getReceivables(
+            @Parameter(description = "ADMIN only: limit to one organization")
+            @RequestParam(required = false) Long organizationId) {
+        return ResponseEntity.ok(settlementQueryService.getReceivables(organizationId));
     }
 
     @GetMapping("/balances")

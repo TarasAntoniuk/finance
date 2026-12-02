@@ -4,7 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.math.BigDecimal;
 
-@Schema(description = "What the organization owes one counterparty in one currency")
+@Schema(description = "What the organization owes one supplier in one currency (SUPPLIER contracts)")
 public record CounterpartyPayable(
         Long organizationId,
         Long counterpartyId,

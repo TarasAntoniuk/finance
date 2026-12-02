@@ -1,4 +1,4 @@
-package com.tarasantoniuk.finance.purchase.purchaseinvoice.entity;
+package com.tarasantoniuk.finance.core.invoice.entity;
 
 import com.tarasantoniuk.finance.core.item.enums.VatCategory;
 
