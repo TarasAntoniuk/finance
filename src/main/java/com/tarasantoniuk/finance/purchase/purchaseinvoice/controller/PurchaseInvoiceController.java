@@ -7,6 +7,8 @@ import com.tarasantoniuk.finance.purchase.purchaseinvoice.dto.PurchaseInvoiceRes
 import com.tarasantoniuk.finance.purchase.purchaseinvoice.dto.PurchaseInvoiceSummary;
 import com.tarasantoniuk.finance.purchase.purchaseinvoice.service.PurchaseInvoiceService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -20,7 +22,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -40,10 +41,29 @@ public class PurchaseInvoiceController {
     }
 
     @PostMapping
-    @Operation(summary = "Create a draft purchase invoice", description = "Totals and VAT breakdown are computed from the lines")
+    @Operation(summary = "Create a draft purchase invoice",
+            description = """
+                    Totals (BT-109/110/112) and the VAT breakdown (BG-23) are computed from the lines; VAT is rounded
+                    once per category and rate. Unit code and VAT default to the item's values when omitted.""",
+            requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(content = @Content(
+                    mediaType = "application/json",
+                    examples = @ExampleObject(name = "Consulting hours and an exempt licence", value = """
+                            {
+                              "supplierId": 7,
+                              "supplierInvoiceNumber": "INV-2026-0042",
+                              "issueDate": "2026-11-20",
+                              "dueDate": "2026-12-20",
+                              "currencyId": 1,
+                              "buyerReference": "PO-118",
+                              "note": "November consulting",
+                              "lines": [
+                                { "itemId": 3, "quantity": 16, "unitPriceNet": 45.00 },
+                                { "itemId": 4, "quantity": 1, "unitPriceNet": 300.00, "vatCategory": "E", "vatRate": 0 }
+                              ]
+                            }"""))))
     @ApiResponse(responseCode = "201", description = "Draft created")
-    @ApiResponse(responseCode = "409", description = "The supplier invoice number is already registered")
-    public ResponseEntity<PurchaseInvoiceResponse> create(@Valid @RequestBody PurchaseInvoiceRequest request) {
+    @ApiResponse(responseCode = "409", description = "The supplier invoice number is already registered for this supplier")
+    public ResponseEntity<PurchaseInvoiceResponse> create(@Valid @org.springframework.web.bind.annotation.RequestBody PurchaseInvoiceRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(invoiceService.create(request));
     }
 
@@ -65,26 +85,34 @@ public class PurchaseInvoiceController {
 
     @PutMapping("/{id}")
     @Operation(summary = "Update a draft purchase invoice", description = "Replaces header and lines")
+    @ApiResponse(responseCode = "409", description = "Not a DRAFT, or the new supplier invoice number is taken")
     public ResponseEntity<PurchaseInvoiceResponse> update(@PathVariable Long id,
-                                                          @Valid @RequestBody PurchaseInvoiceRequest request) {
+                                                          @Valid @org.springframework.web.bind.annotation.RequestBody PurchaseInvoiceRequest request) {
         return ResponseEntity.ok(invoiceService.update(id, request));
     }
 
     @DeleteMapping("/{id}")
-    @Operation(summary = "Delete a draft purchase invoice")
+    @Operation(summary = "Delete a draft purchase invoice", description = "ADMIN only")
+    @ApiResponse(responseCode = "204", description = "Deleted")
+    @ApiResponse(responseCode = "409", description = "Not a DRAFT")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         invoiceService.delete(id);
         return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/{id}/post")
-    @Operation(summary = "Post: open the debt to the supplier", description = "Consumes the supplier's unused prepayments")
+    @Operation(summary = "Post: open the debt to the supplier",
+            description = "DRAFT → POSTED. Opens the debt with the invoice's due date and consumes the supplier's unused prepayments, oldest first.")
+    @ApiResponse(responseCode = "400", description = "The invoice total is not positive")
+    @ApiResponse(responseCode = "409", description = "Not a DRAFT")
     public ResponseEntity<PurchaseInvoiceResponse> post(@PathVariable Long id) {
         return ResponseEntity.ok(invoiceService.post(id));
     }
 
     @PostMapping("/{id}/unpost")
-    @Operation(summary = "Unpost: reverse the debt", description = "409 while payments are allocated to the invoice")
+    @Operation(summary = "Unpost: reverse the debt",
+            description = "POSTED → DRAFT. Refused while payments are allocated to the invoice: unpost those payments first.")
+    @ApiResponse(responseCode = "409", description = "Not POSTED, or payments are allocated to the invoice")
     public ResponseEntity<PurchaseInvoiceResponse> unpost(@PathVariable Long id) {
         return ResponseEntity.ok(invoiceService.unpost(id));
     }

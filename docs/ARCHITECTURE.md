@@ -2,7 +2,7 @@
 
 ## Overview
 
-**Modular monolith** with clear separation between foundation (Core), business logic (Banking), and security (Security).
+**Modular monolith** with clear separation between foundation (Core), business logic (Banking, Purchase, Settlement), and security (Security).
 
 ### Key Principles
 
@@ -33,6 +33,7 @@ com.tarasantoniuk.finance
 │   ├── counterparty/         Customer/supplier registry (shared across organizations)
 │   ├── currency/             ISO 4217 currencies + data loader
 │   ├── accountingpolicy/     Fiscal year policies
+│   ├── item/                 Item catalog: services and goods, UN/ECE unit, EN 16931 VAT category and rate
 │   └── externalexchangerate/ ECB integration + exchange rates
 │       └── source/ecb/       ECBScheduler, ECBClient, ECBSyncService
 │
@@ -48,6 +49,12 @@ com.tarasantoniuk.finance
 │       ├── accountbalance/   Balance reports
 │       └── accountturnover/  Turnover reports
 │
+├── settlement/               (Counterparty Settlements - Depends on Core)
+│                             Movements + open items per invoice; FIFO payment allocation
+│
+├── purchase/                 (Purchase Module - Depends on Settlement and Core)
+│   └── purchaseinvoice/      Purchase invoice on EN 16931 fields
+│
 └── security/                 (Security Module - Cross-cutting)
     ├── auth/                 Register, login, Google sign-in, refresh, logout; per-client rate limit
     ├── jwt/                  JWT generation & validation, JwtAuthenticationFilter
@@ -61,14 +68,16 @@ com.tarasantoniuk.finance
 ```
 Security Module (cross-cutting, protects all endpoints)
     ↓
-Banking Module
-    ↓ uses
-Core Module (Country, Organization, Counterparty, Currency, AccountingPolicy, ExternalExchangeRate)
+Banking Module          Purchase Module
+    ↓      ↘          ↙      ↓
+    ↓   Settlement Module    ↓
+    ↓          ↓             ↓
+Core Module (Country, Organization, Counterparty, Currency, AccountingPolicy, ExternalExchangeRate, Item)
     ↓ uses
 Common Infrastructure (BaseEntity, BaseDocument, SnapshotValidity)
 ```
 
-**Rule**: Banking → Core → Common (unidirectional only). Security is cross-cutting.
+**Rule**: Banking → Settlement → Core → Common and Purchase → Settlement → Core → Common, unidirectional only. Banking and Purchase do not depend on each other; they share settlement document type names through `SettlementDocumentTypes`. Security is cross-cutting.
 
 ---
 
@@ -96,6 +105,15 @@ SecurityAuditEntry (action, email, ip, occurredAt)
 BankAccountTransactionEvent (event store)
 BankAccountBalanceSnapshot (daily balance snapshot)
 SnapshotValidity (marks snapshots stale after backdated events)
+
+BaseDocument
+    └── PurchaseInvoice (supplier, invoice number, issue/due date, currency, totals)
+            └── PurchaseInvoiceLine (item, quantity, unit, price, VAT category/rate)
+
+Item (catalog entry)
+SettlementMovement (append-only settlement record)
+SettlementOpenItem (open amount per invoice or prepayment)
+BankPayment ── BankPaymentAllocation (purchase invoice, amount)
 ```
 
 ### Key Entities
@@ -107,6 +125,7 @@ SnapshotValidity (marks snapshots stale after backdated events)
 - `Currency` — ISO 4217 codes, symbols, minor units (decimal precision)
 - `AccountingPolicy` — Fiscal year policies per organization
 - `ExternalExchangeRate` — Daily rates from ECB (190k+ records)
+- `Item` — Catalog entry used on document lines: type SERVICE/GOODS, UN/ECE Recommendation 20 unit code, default VAT category (EN 16931 BT-151) and rate. Global, like counterparties
 
 **Banking Module (Transactions):**
 - `Bank` — Bank registry with SWIFT codes
@@ -115,6 +134,13 @@ SnapshotValidity (marks snapshots stale after backdated events)
 - `BankPayment` — 10 payment types (SUPPLIER_PAYMENT, SALARY, TAX_PAYMENT, LOAN_REPAYMENT, CONTRACTOR_PAYMENT, UTILITY_PAYMENT, RENT, REFUND, INTERNAL_TRANSFER, OTHER)
 - `BankAccountTransactionEvent` — One event per posting or reversal
 - `BankAccountBalanceSnapshot` — End-of-day balance and turnovers per account
+
+**Purchase and Settlement Modules:**
+- `PurchaseInvoice` — Invoice received from a supplier; fields follow EN 16931 business terms; totals derived from lines
+- `PurchaseInvoiceLine` — Line with item, quantity, unit, net price, VAT category and rate; line net derived
+- `SettlementMovement` — Append-only record of what is owed: positive = more, negative = less; storno rows for reversals
+- `SettlementOpenItem` — Current open amount per invoice (positive) or prepayment (negative); exists only while not zero
+- `BankPaymentAllocation` — Explicit part of a supplier payment assigned to one purchase invoice
 
 **Security Module (Authentication & Authorization):**
 - `User` — Email (unique), encoded password, role (ADMIN/USER/GUEST), organization FK, lockout fields
@@ -175,19 +201,22 @@ Client                          Server
 | `/api/organizations/**` | GET | Any authenticated |
 | `/api/organizations/**` | PUT/PATCH | USER or ADMIN (USER: own organization only, enforced in the service) |
 | `/api/organizations/**` | POST/DELETE | ADMIN |
-| Operational data: counterparties, accounting policies, bank accounts, receipts, payments | GET | Any authenticated |
+| Operational data: counterparties, items, accounting policies, bank accounts, receipts, payments, purchase invoices | GET | Any authenticated |
 | Operational data | POST/PUT/PATCH | USER or ADMIN |
 | Operational data | DELETE | ADMIN |
+| `/api/settlements/**` | GET | Any authenticated (scoped to the caller's organization) |
 | Anything else under `/api/**` | Any | Any authenticated |
 
 ### Organization Scoping
 
-Endpoint roles alone do not stop a USER from reading another organization's data. Reads in `OrganizationService`, `BankAccountService`, `BankAccountBalanceService`, `BankAccountTransactionService`, `BankReceiptService`, `BankPaymentService`, `AccountingPolicyService`, `AccountBalanceReportService` and `AccountTurnoverReportService` are filtered by the caller's active organization. ADMIN is unrestricted; a caller without an active organization gets 403. Filtering uses explicit `organizationId` arguments in repository queries.
+Endpoint roles alone do not stop a USER from reading another organization's data. Reads in `OrganizationService`, `BankAccountService`, `BankAccountBalanceService`, `BankAccountTransactionService`, `BankReceiptService`, `BankPaymentService`, `AccountingPolicyService`, `AccountBalanceReportService`, `AccountTurnoverReportService`, `PurchaseInvoiceService` and `SettlementQueryService` are filtered by the caller's active organization. Counterparties and items are deliberately global. ADMIN is unrestricted; a caller without an active organization gets 403. Filtering uses explicit `organizationId` arguments in repository queries.
 
 ### Error Semantics
 - **401** — no valid identity: missing, expired, blacklisted or revoked token; missing or invalid refresh cookie
 - **403** — valid identity, insufficient rights: role mismatch or a service-layer denial such as cross-organization access
-- **400 / 415 / 409** — malformed body, unsupported media type, data conflict; framework exceptions keep their own status
+- **400 / 415** — malformed body or failed validation, unsupported media type; framework exceptions keep their own status
+- **409** — state conflict: wrong document status, duplicate (code, supplier invoice number), or a document that other documents have settled against
+- **422** — business rule: the bank account balance would become negative on some date
 - **500** — unexpected errors only; logged with stack trace, the response carries a generic message
 
 ### Security Features
@@ -235,17 +264,24 @@ POST /api/v1/bank-receipts/{id}/post
     ↓
 BankReceiptService.post()
     ├── lock the document row (SELECT ... FOR UPDATE), check status = DRAFT
-    ├── payments: lock the bank account row, check the balance
+    ├── payments: lock the bank account row
     ↓
 BankAccountTransactionService.postDocument()
     ├── lock the bank account row
     ├── write BankAccountTransactionEvent (DEBIT for receipts, CREDIT for payments)
     └── invalidate snapshots if the event lands behind an existing snapshot
     ↓
+payments: BankAccountBalanceService.ensureBalanceNonNegativeFrom(date)
+payments of type SUPPLIER_PAYMENT / CONTRACTOR_PAYMENT: SettlementService.postPayment(...)
+    ↓
 Document status = POSTED
 ```
 
-Row locks make concurrent requests for the same document or account run one after another: a double-clicked post writes one event, and two payments cannot both pass the balance check.
+Row locks make concurrent requests for the same document or account run one after another: a double-clicked post writes one event, and two payments cannot both pass the balance check. Any exception rolls the whole posting back, the bank event included.
+
+### Balance May Never Be Negative
+
+The balance of a bank account may not be negative on any date, past or future. After a payment is posted, or a receipt is unposted, one SQL query computes the lowest running balance from the document's date on (a window `SUM(...) OVER (ORDER BY transaction_date_time, id)` over the account's events, future-dated ones included) and adds it to the balance at that date. Below zero means 422 and a rollback. With the `(bank_account_id, transaction_date_time)` index the check takes about 1.5 ms for a typical payment and 130 ms for a payment backdated by a year on an account with 1,000,000 events.
 
 ### Event Store
 
@@ -304,6 +340,41 @@ Events with `is_reversed = true` and reversal events themselves are excluded, so
 
 ---
 
+## Purchases and Counterparty Settlements
+
+### Purchase Loop
+```
+Item catalog (/api/items)
+    ↓ lines reference items
+PurchaseInvoice DRAFT  ──post──▶  SettlementService.postInvoice: + gross amount on the invoice,
+    │                             then consume the supplier's prepayments, oldest first
+    │
+BankPayment SUPPLIER_PAYMENT ──post──▶  SettlementService.postPayment:
+    (optional allocations)              1. listed invoices
+                                        2. otherwise unpaid invoices, oldest due date first
+                                        3. remainder = prepayment
+    ↓
+GET /api/settlements/payables   — balance and overdue amount per counterparty and currency
+GET /api/settlements/counterparties/{id}/open-items — unpaid invoices and prepayments
+```
+
+### Purchase Invoice
+
+Header and line fields are named after EN 16931 business terms (BT-1 supplier invoice number, BT-2 issue date, BT-9 due date, BT-5 currency, BT-129 quantity, BT-130 unit, BT-146 net price, BT-151/152 VAT category and rate). Totals are never entered: line net = quantity × price rounded to cents, and VAT is computed once per category-and-rate group (BG-23), so the totals match an electronic invoice from the supplier. The supplier invoice number is unique per organization and supplier. The lifecycle and row locking are the same as for bank documents.
+
+### Settlement Mechanism
+
+Two tables and no background jobs:
+
+- **`counterparty_settlement_movements`** — append-only. Key: organization, counterparty, currency, plus the settlement document (the invoice, or the payment itself for a prepayment). Positive amount: owed more; negative: owed less. Reversal writes storno rows with the negated amount. Any balance is a plain `SUM(amount)`.
+- **`counterparty_settlement_open_items`** — current open amount per settlement document, updated in the same transaction. A row exists only while the amount is not zero, so the table holds exactly the unpaid invoices and unused prepayments.
+
+Reports read only the open items, so their cost does not grow with history. Every write first locks the counterparty row, which serialises all postings for one counterparty. Lock order across the system: document → bank account → counterparty.
+
+**Reversal rules.** A document cannot be reversed while other documents have settled against it: an invoice with payments allocated, or a payment whose prepayment an invoice has used. The API answers 409, and the dependent document must be unposted first. A reversal therefore never leaves a negative invoice or a dangling allocation.
+
+**Not yet:** contracts as an extra key column, refunds received from suppliers, ageing buckets, Peppol/UBL import.
+
 ## Design Decisions
 
 ### Why Event Sourcing?
@@ -359,6 +430,13 @@ The schema is generated by Hibernate (`ddl-auto=update`); there are no migration
 - `bank_account_balance_snapshots` — daily snapshots
 - `snapshot_validity` — stale-snapshot markers
 
+**Core, Purchase and Settlement Modules:**
+- `items` — catalog
+- `purchase_invoices`, `purchase_invoice_lines` — purchase documents
+- `bank_payment_allocations` — explicit invoice allocations of supplier payments
+- `counterparty_settlement_movements` — append-only settlement records
+- `counterparty_settlement_open_items` — unpaid invoices and unused prepayments
+
 **Security Module:**
 - `users`, `refresh_tokens`, `blacklisted_tokens`, `security_audit_entries`
 
@@ -366,15 +444,19 @@ The schema is generated by Hibernate (`ddl-auto=update`); there are no migration
 
 As declared on the entities:
 - `external_exchange_rates` — unique `(exchange_date, currency_from_id, currency_to_id, source)`; `(exchange_date, id)`
-- `bank_account_transaction_events` — `bank_account_id`; `(document_type, document_id)`; `transaction_date_time`; `created_at`
+- `bank_account_transaction_events` — `bank_account_id`; `(bank_account_id, transaction_date_time)`; `(document_type, document_id)`; `transaction_date_time`; `created_at`
 - `bank_account_balance_snapshots` — `bank_account_id`; `snapshot_date_time`; `(organization_id, snapshot_date_time)`
 - `bank_receipts`, `bank_payments` — `account_id`; `counterparty_id`; `external_transaction_id`; `status`; `transaction_date_time`
 - `bank_accounts` — `account_number`; `(holder_type, holder_id)`
 - `snapshot_validity` — unique `(snapshot_type, entity_id, invalid_from_date)`; `(snapshot_type, entity_id, status)`
 - `users(email)`, `refresh_tokens(token_hash)`, `blacklisted_tokens(expires_at)`
 - `security_audit_entries` — `action`; `email`; `occurred_at`
+- `items` — unique `code`; `(name, id)`
+- `purchase_invoices` — unique `(organization_id, supplier_id, supplier_invoice_number)`; `(organization_id, transaction_date_time)`; `supplier_id`
+- `counterparty_settlement_movements` — `(settlement_document_type, settlement_document_id)`; `(source_document_type, source_document_id)`; `(organization_id, counterparty_id, currency_id, movement_date_time)`
+- `counterparty_settlement_open_items` — unique `(settlement_document_type, settlement_document_id)`; `(organization_id, counterparty_id, currency_id, due_date)`
 
-Known gaps: there is no composite `(bank_account_id, transaction_date_time)` index for balance queries, and no `organization_id` index on receipts and payments although every scoped list filters by it.
+Known gap: there is no `organization_id` index on receipts and payments although every scoped list filters by it.
 
 ### Sequences
 
@@ -390,13 +472,19 @@ All endpoints are documented in [Swagger UI](https://api.tarasantoniuk.com/swagg
 
 **Admin:** `/api/admin/users`, `/api/admin/external-rate-sync`
 
-**Core Module:** `/api/countries`, `/api/organizations`, `/api/counterparties`, `/api/currencies`, `/api/accounting-policies`, `/api/exchange-rates`
+**Core Module:** `/api/countries`, `/api/organizations`, `/api/counterparties`, `/api/currencies`, `/api/accounting-policies`, `/api/exchange-rates`, `/api/items`
 
 **Banking Module:**
 - `/api/banks`, `/api/bank-accounts`
 - `/api/v1/bank-receipts`, `/api/v1/bank-payments` — CRUD plus `POST /{id}/post` and `POST /{id}/unpost`
 - `/api/v1/banking/reports/account-balances`
 - `/api/v1/banking/reports/account-turnovers`, `/api/v1/banking/reports/account-turnovers/{accountId}/details`
+
+**Purchase Module:** `/api/purchase-invoices` — CRUD of drafts plus `POST /{id}/post` and `POST /{id}/unpost`
+
+**Settlements:** `/api/settlements/payables`, `/api/settlements/counterparties/{counterpartyId}/open-items`
+
+Every endpoint documents its error responses with the shared `ErrorResponse` schema: 401/403 on protected endpoints, 400 where there is a body, 404 for path ids, plus 409/422 where they apply.
 
 **Debug** (`dev` profile only): `/api/debug/hibernate-stats`
 

@@ -43,7 +43,15 @@
 ✅ **Bank Receipts & Payments** — 7 receipt types, 10 payment types  
 ✅ **Document Lifecycle** — DRAFT → POSTED → (unpost) DRAFT, with row locks against concurrent posting  
 ✅ **Financial Reports** — Balance & Turnover with filters  
-✅ **Balance Snapshots** — Daily snapshots, invalidated by any backdated event and rebuilt nightly
+✅ **Balance Snapshots** — Daily snapshots, invalidated by any backdated event and rebuilt nightly  
+✅ **Balance Never Negative** — On any date, past or future; checked in one indexed SQL query
+
+### 🧾 Purchases & Settlements
+✅ **Item Catalog** — Services and goods with UN/ECE units and EN 16931 VAT categories  
+✅ **Purchase Invoices** — EN 16931 fields, totals and VAT breakdown computed from lines  
+✅ **Counterparty Settlements** — What is owed to whom, per invoice, with the overdue part  
+✅ **Payment Allocation** — Listed invoices first, otherwise oldest due date first; remainder becomes a prepayment  
+✅ **Safe Reversals** — An invoice with payments, or a used prepayment, cannot be unposted until its dependants are
 
 ### 🔒 Security Module
 ✅ **JWT Authentication** — Access tokens (15 min) + refresh tokens (7 days)  
@@ -59,7 +67,7 @@
 ✅ **Error Contract** — 401/403 split, 400/415/409 for client errors, generic 500 with server-side logging
 
 ### 🔧 Technical Excellence
-✅ **1240+ test methods** across 78 test files, including concurrency tests against PostgreSQL  
+✅ **1320+ test methods** across 90 test files, including concurrency tests against PostgreSQL  
 ✅ **PostgreSQL 17** with optimized queries  
 ✅ **Testcontainers** for integration tests  
 ✅ **N+1 Prevention** with `JOIN FETCH`  
@@ -102,6 +110,12 @@
 |  |  - Bank Receipts & Payments               | |
 |  |  - Event Sourcing (posting events)        | |
 |  |  - Financial Reports                      | |
+|  +------------------------------------------+ |
+|                                               |
+|  +------------------------------------------+ |
+|  |  Purchase & Settlement Modules            | |
+|  |  - Item catalog, purchase invoices        | |
+|  |  - Open items per invoice, FIFO payments  | |
 |  +------------------------------------------+ |
 +-------------------+---------------------------+
                     |
@@ -163,7 +177,7 @@ mvn spring-boot:run
 - 401/403 contract: missing refresh cookie → 401, service-layer denial → 403
 - Token blacklist and security audit persisted to the database
 
-**In progress — v0.0.8**: Spring Boot 4.2, per-client rate limiting, balance snapshot and concurrent-posting fixes, production configuration cleanup. See the changelog.
+**In progress — v0.0.8**: Spring Boot 4.2, purchase invoices and counterparty settlements, per-client rate limiting, balance correctness (snapshots, concurrent posting, never-negative rule), production configuration cleanup. See the changelog.
 
 [Complete changelog](docs/CHANGELOG.md) | [Roadmap](docs/ROADMAP.md)
 
@@ -189,6 +203,18 @@ mvn spring-boot:run
 | PATCH | `/api/admin/users/{id}/role` | ADMIN | Change user role |
 | PATCH | `/api/admin/users/{id}/status` | ADMIN | Enable/disable user |
 | POST | `/api/admin/external-rate-sync/sync` | ADMIN | Trigger ECB sync |
+
+### Purchases & Settlements
+| Method | Endpoint | Auth | Description |
+|--------|----------|------|-------------|
+| GET/POST | `/api/items` | GET: any, POST: USER/ADMIN | Search and create catalog items |
+| GET/POST | `/api/purchase-invoices` | GET: any, POST: USER/ADMIN | Search and create draft purchase invoices |
+| POST | `/api/purchase-invoices/{id}/post` | USER/ADMIN | Open the debt to the supplier |
+| POST | `/api/purchase-invoices/{id}/unpost` | USER/ADMIN | Reverse it (409 while payments are allocated) |
+| GET | `/api/settlements/payables` | Any | Balance and overdue amount per counterparty |
+| GET | `/api/settlements/counterparties/{id}/open-items` | Any | Unpaid invoices and prepayments |
+
+Supplier payments: `POST /api/v1/bank-payments` with `paymentType` `SUPPLIER_PAYMENT` or `CONTRACTOR_PAYMENT` and optional `allocations: [{purchaseInvoiceId, amount}]`.
 
 ### Core & Banking
 See [Swagger UI](https://api.tarasantoniuk.com/swagger-ui/index.html) for full interactive documentation.
