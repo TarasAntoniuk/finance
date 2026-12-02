@@ -91,13 +91,13 @@ Planned features and enhancements for the Financial Accounting System.
 - Lot (batch) accounting
 
 ### 🖥️ Frontend
-- finance-ui is rewritten in Angular (released)
-- Catch up with the v0.0.8 API. Regenerate `schema.d.ts` (`npm run api:types`) after the API docs are deployed.
-- Item catalog page: list, create, edit, activate and deactivate (`/api/items`)
-- Purchase invoices: list, editor with lines and VAT, post and unpost (`/api/purchase-invoices`)
-- Settlements: payables per counterparty and open items (`/api/settlements/**`)
-- Bank payments: optional invoice allocations for supplier and contractor payments
-- Error messages for 422 (balance would go negative) and 409 (document already settled against)
+- finance-ui is rewritten in Angular (released) ✅
+- Catch up with the v0.0.8 API. Regenerate `schema.d.ts` (`npm run api:types`) after the API docs are deployed. ✅
+- Item catalog page: list, create, edit, activate and deactivate (`/api/items`) ✅
+- Purchase invoices: list, editor with lines and VAT, post and unpost (`/api/purchase-invoices`) ✅
+- Settlements: payables per counterparty and open items (`/api/settlements/**`) ✅
+- Bank payments: optional invoice allocations for supplier and contractor payments ✅
+- Error messages for 422 (balance would go negative) and 409 (document already settled against) ✅
 
 ### 🧑‍💻 Services Catalog
 - IT consulting services with hourly / daily / monthly rates and developer level tiers
