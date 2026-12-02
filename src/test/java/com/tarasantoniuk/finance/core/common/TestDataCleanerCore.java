@@ -7,9 +7,11 @@ import com.tarasantoniuk.finance.core.currency.repository.CurrencyRepository;
 import com.tarasantoniuk.finance.core.item.repository.ItemRepository;
 import com.tarasantoniuk.finance.core.organization.repository.OrganizationRepository;
 import com.tarasantoniuk.finance.purchase.purchaseinvoice.repository.PurchaseInvoiceRepository;
+import com.tarasantoniuk.finance.sales.salesinvoice.repository.SalesInvoiceRepository;
 import com.tarasantoniuk.finance.settlement.repository.SettlementMovementRepository;
 import com.tarasantoniuk.finance.settlement.repository.SettlementOpenItemRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,6 +39,12 @@ public class TestDataCleanerCore {
     private PurchaseInvoiceRepository purchaseInvoiceRepository;
 
     @Autowired
+    private SalesInvoiceRepository salesInvoiceRepository;
+
+    @Autowired
+    private JdbcClient jdbcClient;
+
+    @Autowired
     private ItemRepository itemRepository;
 
     @Autowired
@@ -60,6 +68,9 @@ public class TestDataCleanerCore {
     public void cleanAll() {
         purchaseInvoiceRepository.deleteAll();
         purchaseInvoiceRepository.flush();
+        salesInvoiceRepository.deleteAll();
+        salesInvoiceRepository.flush();
+        jdbcClient.sql("DELETE FROM sales_invoice_number_series").update();
         itemRepository.deleteAllInBatch();
         settlementMovementRepository.deleteAllInBatch();
         settlementOpenItemRepository.deleteAllInBatch();

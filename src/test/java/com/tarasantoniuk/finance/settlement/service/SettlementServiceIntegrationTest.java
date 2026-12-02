@@ -11,6 +11,7 @@ import com.tarasantoniuk.finance.core.organization.entity.Organization;
 import com.tarasantoniuk.finance.settlement.dto.CounterpartyBalance;
 import com.tarasantoniuk.finance.settlement.dto.CounterpartyPayable;
 import com.tarasantoniuk.finance.settlement.dto.OpenItemResponse;
+import com.tarasantoniuk.finance.settlement.dto.ContractBalance;
 import com.tarasantoniuk.finance.settlement.exception.SettlementAllocationException;
 import com.tarasantoniuk.finance.settlement.exception.SettlementConflictException;
 import com.tarasantoniuk.finance.settlement.model.DocumentRef;
@@ -469,6 +470,125 @@ class SettlementServiceIntegrationTest extends BaseIntegrationTest {
 
             assertThat(openItems()).singleElement()
                     .satisfies(item -> assertThat(item.openAmount()).isEqualByComparingTo("-500.00"));
+        }
+    }
+
+    @Nested
+    @DisplayName("Customer contracts: the counterparty owes the organization")
+    class Receivables {
+
+        private static final String SALES_INVOICE = "SalesInvoice";
+
+        private Counterparty customer;
+        private SettlementKey customerKey;
+
+        @BeforeEach
+        void setUpCustomer() {
+            customer = factoryCore.createCustomerCounterparty();
+            Contract customerContract = factoryCore.createCustomerContract(organization, customer);
+            customerKey = new SettlementKey(organization.getId(), customer.getId(), customerContract.getId(),
+                    currency.getId());
+        }
+
+        @Test
+        @DisplayName("A sales invoice is stored as a negative amount and reported as a positive receivable")
+        void salesInvoiceOpensReceivable() {
+            salesInvoice(1, "500.00", 10);
+
+            assertThat(customerItems()).singleElement()
+                    .satisfies(item -> assertThat(item.openAmount()).isEqualByComparingTo("-500.00"));
+            assertThat(queryService.getReceivables(null)).singleElement()
+                    .satisfies(receivable -> assertThat(receivable.balance()).isEqualByComparingTo("500.00"));
+            assertThat(queryService.getPayables(null)).isEmpty();
+        }
+
+        @Test
+        @DisplayName("A receipt settles the oldest due date first; the rest is the customer's advance")
+        void receiptSettlesOldestFirstAndKeepsAdvance() {
+            salesInvoice(1, "300.00", 20);
+            salesInvoice(2, "200.00", 5);
+
+            receipt(1, "600.00");
+
+            assertThat(customerItems()).singleElement().satisfies(item -> {
+                assertThat(item.documentType()).isEqualTo(RECEIPT);
+                assertThat(item.openAmount()).isEqualByComparingTo("100.00");
+            });
+            assertThat(queryService.getReceivables(null)).singleElement()
+                    .satisfies(receivable -> assertThat(receivable.balance()).isEqualByComparingTo("-100.00"));
+        }
+
+        @Test
+        @DisplayName("A sales invoice consumes the customer's advance")
+        void salesInvoiceConsumesAdvance() {
+            receipt(1, "100.00");
+
+            salesInvoice(1, "250.00", 10);
+
+            assertThat(customerItems()).singleElement().satisfies(item -> {
+                assertThat(item.documentType()).isEqualTo(SALES_INVOICE);
+                assertThat(item.openAmount()).isEqualByComparingTo("-150.00");
+            });
+        }
+
+        @Test
+        @DisplayName("An explicit allocation settles the listed sales invoice, within its unpaid amount")
+        void explicitAllocationOnReceivable() {
+            salesInvoice(1, "300.00", 5);
+            salesInvoice(2, "200.00", 20);
+
+            receipt(1, "200.00", new PaymentAllocation(ref(SALES_INVOICE, 2), new BigDecimal("200.00")));
+
+            assertThat(customerItems()).singleElement()
+                    .satisfies(item -> assertThat(item.documentId()).isEqualTo(1L));
+            assertThatThrownBy(() -> receipt(2, "400.00",
+                    new PaymentAllocation(ref(SALES_INVOICE, 1), new BigDecimal("400.00"))))
+                    .isInstanceOf(SettlementAllocationException.class)
+                    .hasMessageContaining("exceeds the unpaid 300.00");
+        }
+
+        @Test
+        @DisplayName("Returning an advance closes it; returning more than the advances is refused")
+        void refundToCustomerClosesAdvance() {
+            receipt(1, "100.00");
+
+            assertThatThrownBy(() -> settlementService.postRefund(customerKey, ref(PAYMENT, 1),
+                    LocalDateTime.now(), new BigDecimal("150.00")))
+                    .isInstanceOf(SettlementConflictException.class);
+            settlementService.postRefund(customerKey, ref(PAYMENT, 2), LocalDateTime.now(), new BigDecimal("100.00"));
+
+            assertThat(customerItems()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("Supplier and customer contracts of one counterparty net into one balance")
+        void supplierAndCustomerContractsNet() {
+            Contract supplierContract = factoryCore.createSupplierContract(organization, customer);
+            settlementService.postInvoice(
+                    new SettlementKey(organization.getId(), customer.getId(), supplierContract.getId(), currency.getId()),
+                    ref(INVOICE, 1), LocalDateTime.now(), LocalDate.now().plusDays(10), new BigDecimal("300.00"));
+            salesInvoice(1, "500.00", 10);
+
+            assertThat(queryService.getBalances(customer.getId(), null)).singleElement().satisfies(balance -> {
+                assertThat(balance.balance()).isEqualByComparingTo("-200.00");
+                assertThat(balance.contracts()).extracting(ContractBalance::balance)
+                        .usingElementComparator(BigDecimal::compareTo)
+                        .containsExactlyInAnyOrder(new BigDecimal("300.00"), new BigDecimal("-500.00"));
+            });
+        }
+
+        private void salesInvoice(long id, String amount, int dueInDays) {
+            settlementService.postInvoice(customerKey, ref(SALES_INVOICE, id), LocalDateTime.now(),
+                    LocalDate.now().plusDays(dueInDays), new BigDecimal(amount));
+        }
+
+        private void receipt(long id, String amount, PaymentAllocation... allocations) {
+            settlementService.postPayment(customerKey, ref(RECEIPT, id), LocalDateTime.now(),
+                    new BigDecimal(amount), List.of(allocations));
+        }
+
+        private List<OpenItemResponse> customerItems() {
+            return queryService.getOpenItems(customer.getId(), null);
         }
     }
 

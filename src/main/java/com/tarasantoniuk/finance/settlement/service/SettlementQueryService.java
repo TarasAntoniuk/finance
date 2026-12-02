@@ -5,6 +5,7 @@ import com.tarasantoniuk.finance.security.authorization.OrganizationSecurityCont
 import com.tarasantoniuk.finance.settlement.dto.ContractBalance;
 import com.tarasantoniuk.finance.settlement.dto.CounterpartyBalance;
 import com.tarasantoniuk.finance.settlement.dto.CounterpartyPayable;
+import com.tarasantoniuk.finance.settlement.dto.CounterpartyReceivable;
 import com.tarasantoniuk.finance.settlement.dto.OpenItemResponse;
 import com.tarasantoniuk.finance.settlement.entity.SettlementOpenItem;
 import com.tarasantoniuk.finance.settlement.repository.SettlementOpenItemRepository;
@@ -38,6 +39,11 @@ public class SettlementQueryService {
     public List<CounterpartyPayable> getPayables(Long requestedOrganizationId) {
         Long organizationId = orgContext.resolveOptionalOrganizationId(requestedOrganizationId);
         return openItemRepository.findPayables(organizationId, LocalDate.now());
+    }
+
+    public List<CounterpartyReceivable> getReceivables(Long requestedOrganizationId) {
+        Long organizationId = orgContext.resolveOptionalOrganizationId(requestedOrganizationId);
+        return openItemRepository.findReceivables(organizationId, LocalDate.now());
     }
 
     public List<OpenItemResponse> getOpenItems(Long counterpartyId, Long requestedOrganizationId) {
@@ -93,9 +99,7 @@ public class SettlementQueryService {
     }
 
     private static OpenItemResponse toResponse(SettlementOpenItem item, LocalDate today) {
-        boolean overdue = item.getOpenAmount().signum() > 0
-                && item.getDueDate() != null
-                && item.getDueDate().isBefore(today);
+        boolean overdue = item.getDueDate() != null && item.getDueDate().isBefore(today);
         Contract contract = item.getContract();
         return new OpenItemResponse(
                 item.getSettlementDocumentType(),

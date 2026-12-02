@@ -1,5 +1,6 @@
 package com.tarasantoniuk.finance.purchase.purchaseinvoice.dto;
 
+import com.tarasantoniuk.finance.core.invoice.dto.InvoiceLineInput;
 import com.tarasantoniuk.finance.core.item.enums.VatCategory;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.DecimalMax;
@@ -39,5 +40,5 @@ public record PurchaseInvoiceLineRequest(
         @Schema(description = "Defaults to the item's rate; give together with vatCategory", example = "20.00")
         @DecimalMin("0.00") @DecimalMax("100.00") @Digits(integer = 3, fraction = 2)
         BigDecimal vatRate
-) {
+) implements InvoiceLineInput {
 }

@@ -218,6 +218,10 @@ public class TestDataFactoryCore {
         return createContract(organization, supplier, ContractType.SUPPLIER);
     }
 
+    public Contract createCustomerContract(Organization organization, Counterparty customer) {
+        return createContract(organization, customer, ContractType.CUSTOMER);
+    }
+
     public CurrencyRepository getCurrencyRepository() {
         return currencyRepository;
     }

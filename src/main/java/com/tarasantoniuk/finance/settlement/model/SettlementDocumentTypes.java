@@ -7,6 +7,7 @@ package com.tarasantoniuk.finance.settlement.model;
 public final class SettlementDocumentTypes {
 
     public static final String PURCHASE_INVOICE = "PurchaseInvoice";
+    public static final String SALES_INVOICE = "SalesInvoice";
     public static final String BANK_PAYMENT = "BankPayment";
     public static final String BANK_RECEIPT = "BankReceipt";
 

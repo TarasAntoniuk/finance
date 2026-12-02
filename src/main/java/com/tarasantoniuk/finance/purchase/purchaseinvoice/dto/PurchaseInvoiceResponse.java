@@ -1,7 +1,7 @@
 package com.tarasantoniuk.finance.purchase.purchaseinvoice.dto;
 
 import com.tarasantoniuk.finance.common.document.enums.DocumentStatus;
-import com.tarasantoniuk.finance.purchase.purchaseinvoice.entity.VatBreakdown;
+import com.tarasantoniuk.finance.core.invoice.entity.VatBreakdown;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
