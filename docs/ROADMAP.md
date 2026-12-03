@@ -88,8 +88,10 @@ Planned features and enhancements for the Financial Accounting System.
 - Customer receipts with allocation to sales invoices, refunds of customer advances
 
 ### 📦 Inventory & Lot Accounting
-- Goods balances per warehouse, using the item catalog
-- Lot (batch) accounting
+- Warehouses; purchase invoices receive goods as lots; stock balances and turnovers by warehouse, item and lot ✅
+- Sales invoices issue goods FIFO, cost of goods sold on the invoice
+- Reservations on sales invoice drafts; on-hand, reserved and free stock
+- Later: opening balances and surpluses, transfers between warehouses, write-offs, LIFO and weighted average, foreign-currency costs
 
 ### 🖥️ Frontend
 - finance-ui is rewritten in Angular (released) ✅

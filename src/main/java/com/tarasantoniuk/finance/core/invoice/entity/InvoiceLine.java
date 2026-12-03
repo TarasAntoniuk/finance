@@ -1,6 +1,7 @@
 package com.tarasantoniuk.finance.core.invoice.entity;
 
 import com.tarasantoniuk.finance.core.item.entity.Item;
+import com.tarasantoniuk.finance.core.item.enums.ItemType;
 import com.tarasantoniuk.finance.core.item.enums.VatCategory;
 import jakarta.persistence.Column;
 import jakarta.persistence.EnumType;
@@ -67,6 +68,10 @@ public abstract class InvoiceLine {
 
     void recalculateNet() {
         lineNet = quantity.multiply(unitPriceNet).setScale(AMOUNT_SCALE, RoundingMode.HALF_UP);
+    }
+
+    public boolean isGoods() {
+        return item.getType() == ItemType.GOODS;
     }
 
     public Long getId() {

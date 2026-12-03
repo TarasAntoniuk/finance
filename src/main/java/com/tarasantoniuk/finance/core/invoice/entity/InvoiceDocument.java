@@ -90,6 +90,13 @@ public abstract class InvoiceDocument<L extends InvoiceLine> extends BaseDocumen
         recalculateTotals();
     }
 
+    /**
+     * Lines of GOODS items: they move stock, the other lines do not.
+     */
+    public List<L> goodsLines() {
+        return lines().stream().filter(InvoiceLine::isGoods).toList();
+    }
+
     public List<L> getLines() {
         return Collections.unmodifiableList(lines());
     }

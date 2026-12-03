@@ -66,6 +66,9 @@ public class TestDataCleanerCore {
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void cleanAll() {
+        jdbcClient.sql("DELETE FROM inventory_movements").update();
+        jdbcClient.sql("DELETE FROM inventory_lot_balances").update();
+        jdbcClient.sql("DELETE FROM inventory_lots").update();
         purchaseInvoiceRepository.deleteAll();
         purchaseInvoiceRepository.flush();
         salesInvoiceRepository.deleteAll();
@@ -75,6 +78,8 @@ public class TestDataCleanerCore {
         settlementMovementRepository.deleteAllInBatch();
         settlementOpenItemRepository.deleteAllInBatch();
         contractRepository.deleteAllInBatch();
+        jdbcClient.sql("DELETE FROM warehouses").update();
+        jdbcClient.sql("DELETE FROM accounting_policies").update();
         counterpartyRepository.deleteAllInBatch();
         organizationRepository.deleteAllInBatch();
         currencyRepository.deleteAllInBatch();

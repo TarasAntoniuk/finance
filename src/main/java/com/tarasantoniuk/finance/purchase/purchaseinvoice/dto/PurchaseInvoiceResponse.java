@@ -20,6 +20,8 @@ public record PurchaseInvoiceResponse(
         LocalDate dueDate,
         LocalDateTime postingDateTime,
         String currencyCode,
+        Long warehouseId,
+        String warehouseName,
         String buyerReference,
         String note,
         DocumentStatus status,

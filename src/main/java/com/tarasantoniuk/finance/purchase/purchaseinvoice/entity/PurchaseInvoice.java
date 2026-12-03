@@ -2,6 +2,7 @@ package com.tarasantoniuk.finance.purchase.purchaseinvoice.entity;
 
 import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
 import com.tarasantoniuk.finance.core.invoice.entity.InvoiceDocument;
+import com.tarasantoniuk.finance.inventory.warehouse.entity.Warehouse;
 import com.tarasantoniuk.finance.settlement.model.SettlementDocumentTypes;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -53,6 +54,11 @@ public class PurchaseInvoice extends InvoiceDocument<PurchaseInvoiceLine> {
     @Column(name = "supplier_invoice_number", nullable = false, length = 50)
     private String supplierInvoiceNumber;
 
+    /** Where the goods lines are received; required when the invoice has goods. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "warehouse_id")
+    private Warehouse warehouse;
+
     @OneToMany(mappedBy = "invoice", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("lineNumber ASC")
     private List<PurchaseInvoiceLine> lines = new ArrayList<>();
@@ -85,5 +91,13 @@ public class PurchaseInvoice extends InvoiceDocument<PurchaseInvoiceLine> {
 
     public void setSupplierInvoiceNumber(String supplierInvoiceNumber) {
         this.supplierInvoiceNumber = supplierInvoiceNumber;
+    }
+
+    public Warehouse getWarehouse() {
+        return warehouse;
+    }
+
+    public void setWarehouse(Warehouse warehouse) {
+        this.warehouse = warehouse;
     }
 }

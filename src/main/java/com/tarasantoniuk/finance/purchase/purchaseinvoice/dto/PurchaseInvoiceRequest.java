@@ -41,6 +41,9 @@ public record PurchaseInvoiceRequest(
         @NotNull
         Long currencyId,
 
+        @Schema(description = "Active warehouse of the organization that receives the goods lines; required when a line has a GOODS item", example = "1")
+        Long warehouseId,
+
         @Schema(description = "BT-10")
         @Size(max = 100)
         String buyerReference,
