@@ -108,7 +108,7 @@ class BankReceiptServiceTest {
         // Create request DTO
         requestDto = new BankReceiptRequestDto();
         requestDto.setTransactionDateTime(LocalDateTime.of(2024, 1, 15, 10, 0, 0));
-        requestDto.setReceiptType(ReceiptType.CUSTOMER_PAYMENT);
+        requestDto.setReceiptType(ReceiptType.OTHER_INCOME);
         requestDto.setAmount(new BigDecimal("10000.00"));
         requestDto.setAccountId(1L);
         requestDto.setCounterpartyId(1L);
@@ -117,7 +117,7 @@ class BankReceiptServiceTest {
 
         // Create test receipt entity
         receipt = createTestBankReceipt();
-        receipt.setReceiptType(ReceiptType.CUSTOMER_PAYMENT);
+        receipt.setReceiptType(ReceiptType.OTHER_INCOME);
         receipt.setStatus(DocumentStatus.DRAFT);
 
         // Create response DTO
@@ -162,7 +162,7 @@ class BankReceiptServiceTest {
         BankReceiptResponseDto dto = new BankReceiptResponseDto();
         dto.setId(1L);
         dto.setTransactionDateTime(LocalDateTime.of(2024, 1, 15, 10, 0, 0));
-        dto.setReceiptType(ReceiptType.CUSTOMER_PAYMENT);
+        dto.setReceiptType(ReceiptType.OTHER_INCOME);
         dto.setAmount(new BigDecimal("1000.00"));
         dto.setDescription("Test bank receipt");
         dto.setStatus(DocumentStatus.DRAFT);

@@ -1,5 +1,7 @@
 package com.tarasantoniuk.finance.banking.bankpayment.enums;
 
+import com.tarasantoniuk.finance.core.contract.enums.ContractType;
+
 /**
  * Types of bank payment transactions
  */
@@ -40,9 +42,14 @@ public enum PaymentType {
     RENT,
 
     /**
-     * Refund to customer
+     * Refund to another party; not part of settlements
      */
     REFUND,
+
+    /**
+     * Returns a customer's advance; closes the customer's unused advances in counterparty settlements
+     */
+    CUSTOMER_REFUND,
 
     /**
      * Transfer between own accounts
@@ -55,10 +62,26 @@ public enum PaymentType {
     OTHER;
 
     /**
-     * Payments to suppliers and contractors reduce what the organization owes them and are posted
-     * to counterparty settlements.
+     * The contract type of the counterparty settlements this payment writes, or null when it writes none:
+     * supplier and contractor payments settle SUPPLIER contracts, customer refunds close advances under
+     * CUSTOMER ones.
      */
-    public boolean settlesSupplierDebt() {
+    public ContractType settlementContractType() {
+        return switch (this) {
+            case SUPPLIER_PAYMENT, CONTRACTOR_PAYMENT -> ContractType.SUPPLIER;
+            case CUSTOMER_REFUND -> ContractType.CUSTOMER;
+            default -> null;
+        };
+    }
+
+    public boolean writesSettlements() {
+        return settlementContractType() != null;
+    }
+
+    /**
+     * Only payments that settle invoices may name the invoices; a refund closes advances.
+     */
+    public boolean allowsInvoiceAllocations() {
         return this == SUPPLIER_PAYMENT || this == CONTRACTOR_PAYMENT;
     }
 }

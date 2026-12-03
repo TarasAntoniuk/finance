@@ -223,7 +223,7 @@ class SupplierPaymentSettlementIntegrationTest extends BaseIntegrationTest {
         BankPaymentRequestDto request = new BankPaymentRequestDto();
         request.setAccountId(account.getId());
         request.setCounterpartyId(supplier.getId());
-        request.setContractId(type.settlesSupplierDebt() ? contract.getId() : null);
+        request.setContractId(type.writesSettlements() ? contract.getId() : null);
         request.setCurrencyId(currency.getId());
         request.setOrganizationId(organization.getId());
         request.setTransactionDateTime(LocalDateTime.now().minusMinutes(1));

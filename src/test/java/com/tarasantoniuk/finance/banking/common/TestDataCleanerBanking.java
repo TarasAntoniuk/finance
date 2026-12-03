@@ -63,6 +63,7 @@ public class TestDataCleanerBanking {
         snapshotValidityRepository.deleteAllInBatch();
         // Element collection rows are not removed by a batch delete of their owner
         jdbcTemplate.update("DELETE FROM bank_payment_allocations");
+        jdbcTemplate.update("DELETE FROM bank_receipt_allocations");
         bankPaymentRepository.deleteAllInBatch();
         bankReceiptRepository.deleteAllInBatch();
         bankAccountRepository.deleteAllInBatch();

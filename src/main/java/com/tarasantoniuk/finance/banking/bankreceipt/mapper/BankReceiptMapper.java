@@ -12,6 +12,8 @@ import com.tarasantoniuk.finance.core.currency.mapper.CurrencyMapper;
 import com.tarasantoniuk.finance.core.organization.entity.Organization;
 import com.tarasantoniuk.finance.core.organization.mapper.OrganizationMapper;
 import org.mapstruct.Mapper;
+import com.tarasantoniuk.finance.banking.bankreceipt.dto.SalesInvoiceAllocationDto;
+import com.tarasantoniuk.finance.banking.bankreceipt.entity.BankReceiptAllocation;
 import org.mapstruct.Mapping;
 import org.mapstruct.MappingTarget;
 import org.mapstruct.Named;
@@ -46,6 +48,7 @@ public interface BankReceiptMapper {
     @Mapping(target = "cancelledAt", ignore = true)
     @Mapping(target = "createdAt", ignore = true)
     @Mapping(target = "updatedAt", ignore = true)
+    @Mapping(target = "allocations", ignore = true)
     @Mapping(target = "account", source = "accountId", qualifiedByName = "mapAccount")
     @Mapping(target = "counterparty", source = "counterpartyId", qualifiedByName = "mapCounterparty")
     @Mapping(target = "counterpartyBankAccount", source = "counterpartyBankAccountId", qualifiedByName = "mapCounterpartyBankAccount")
@@ -64,6 +67,7 @@ public interface BankReceiptMapper {
     @Mapping(target = "cancelledAt", ignore = true)
     @Mapping(target = "createdAt", ignore = true)
     @Mapping(target = "updatedAt", ignore = true)
+    @Mapping(target = "allocations", ignore = true)
     @Mapping(target = "account", source = "accountId", qualifiedByName = "mapAccount")
     @Mapping(target = "counterparty", source = "counterpartyId", qualifiedByName = "mapCounterparty")
     @Mapping(target = "counterpartyBankAccount", source = "counterpartyBankAccountId", qualifiedByName = "mapCounterpartyBankAccount")
@@ -139,5 +143,9 @@ public interface BankReceiptMapper {
         Organization organization = new Organization();
         organization.setId(organizationId);
         return organization;
+    }
+
+    default SalesInvoiceAllocationDto toAllocationDto(BankReceiptAllocation allocation) {
+        return new SalesInvoiceAllocationDto(allocation.getSalesInvoiceId(), allocation.getAmount());
     }
 }

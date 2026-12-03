@@ -85,7 +85,7 @@ Planned features and enhancements for the Financial Accounting System.
 - Purchase credit notes (EN 16931 type 381): reduce the supplier debt for discounts and returns after the invoice; a supplier refund can then settle the credit note, not only a prepayment
 - Ageing report by due date buckets
 - Import of EN 16931 / Peppol UBL invoices
-- Customer receipts with allocation to sales invoices, refunds of customer advances
+- Customer receipts with allocation to sales invoices, refunds of customer advances ✅
 
 ### 📦 Inventory & Lot Accounting
 - Warehouses; purchase invoices receive goods as lots; stock balances and turnovers by warehouse, item and lot ✅

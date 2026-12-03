@@ -6,16 +6,21 @@ import com.tarasantoniuk.finance.banking.bankaccountbalance.service.BankAccountB
 import com.tarasantoniuk.finance.banking.bankaccounttransaction.service.BankAccountTransactionService;
 import com.tarasantoniuk.finance.banking.bankreceipt.dto.BankReceiptRequestDto;
 import com.tarasantoniuk.finance.banking.bankreceipt.dto.BankReceiptResponseDto;
+import com.tarasantoniuk.finance.banking.bankreceipt.dto.SalesInvoiceAllocationDto;
 import com.tarasantoniuk.finance.banking.bankreceipt.entity.BankReceipt;
+import com.tarasantoniuk.finance.banking.bankreceipt.entity.BankReceiptAllocation;
+import com.tarasantoniuk.finance.banking.bankreceipt.enums.ReceiptType;
 import com.tarasantoniuk.finance.banking.bankreceipt.mapper.BankReceiptMapper;
 import com.tarasantoniuk.finance.banking.bankreceipt.repository.BankReceiptRepository;
+import com.tarasantoniuk.finance.banking.common.validation.InvoiceAllocationRules;
+import com.tarasantoniuk.finance.banking.common.validation.SettlementContractRule;
 import com.tarasantoniuk.finance.common.document.enums.DocumentStatus;
 import com.tarasantoniuk.finance.common.document.exception.InvalidDocumentStatusException;
 import com.tarasantoniuk.finance.common.dto.PageMetadata;
 import com.tarasantoniuk.finance.common.dto.PageResponse;
 import com.tarasantoniuk.finance.common.exception.ResourceAlreadyExistsException;
 import com.tarasantoniuk.finance.common.exception.ResourceNotFoundException;
-import com.tarasantoniuk.finance.core.contract.enums.ContractType;
+import com.tarasantoniuk.finance.common.exception.ValidationException;
 import com.tarasantoniuk.finance.core.contract.service.ContractService;
 import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
 import com.tarasantoniuk.finance.core.counterparty.repository.CounterpartyRepository;
@@ -25,9 +30,11 @@ import com.tarasantoniuk.finance.core.organization.entity.Organization;
 import com.tarasantoniuk.finance.core.organization.repository.OrganizationRepository;
 import com.tarasantoniuk.finance.security.authorization.OrganizationSecurityContext;
 import com.tarasantoniuk.finance.settlement.model.DocumentRef;
+import com.tarasantoniuk.finance.settlement.model.PaymentAllocation;
 import com.tarasantoniuk.finance.settlement.model.SettlementDocumentTypes;
 import com.tarasantoniuk.finance.settlement.model.SettlementKey;
 import com.tarasantoniuk.finance.settlement.service.SettlementService;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -236,6 +243,8 @@ public class BankReceiptService {
             );
         }
 
+        SettlementContractRule.requireContract(receipt.getReceiptType().settlementContractType(), receipt.getContract());
+
         // Use unified method to post document
         transactionService.postDocument(
                 receipt.getAccount().getId(),
@@ -248,10 +257,13 @@ public class BankReceiptService {
                 receipt.getId()
         );
 
-        // Refused with 409 when the refund exceeds the unused prepayments to the supplier
-        if (receipt.getReceiptType().settlesSupplierDebt()) {
+        // A supplier refund above the unused prepayments is refused with 409
+        if (receipt.getReceiptType() == ReceiptType.SUPPLIER_REFUND) {
             settlementService.postRefund(settlementKey(receipt), settlementRef(receipt),
                     receipt.getTransactionDateTime(), receipt.getAmount());
+        } else if (receipt.getReceiptType().writesSettlements()) {
+            settlementService.postPayment(settlementKey(receipt), settlementRef(receipt),
+                    receipt.getTransactionDateTime(), receipt.getAmount(), settlementAllocations(receipt));
         }
 
         // Update document status
@@ -360,9 +372,38 @@ public class BankReceiptService {
                 ));
         receipt.setOrganization(organization);
 
-        receipt.setContract(contractService.resolveForSettlement(requestDto.getReceiptType().settlesSupplierDebt(),
+        ReceiptType type = requestDto.getReceiptType();
+        receipt.setContract(contractService.resolveForSettlement(type.writesSettlements(),
                 requestDto.getContractId(), organization.getId(), requestDto.getCounterpartyId(),
-                ContractType.SUPPLIER, requestDto.getCurrencyId()));
+                type.settlementContractType(), requestDto.getCurrencyId()));
+        receipt.replaceAllocations(toAllocations(requestDto));
+    }
+
+    /**
+     * Explicit invoice allocations are allowed only on customer payments.
+     */
+    private static List<BankReceiptAllocation> toAllocations(BankReceiptRequestDto requestDto) {
+        List<SalesInvoiceAllocationDto> requested = requestDto.getAllocations();
+        if (requested.isEmpty()) {
+            return List.of();
+        }
+        if (requestDto.getReceiptType() != ReceiptType.CUSTOMER_PAYMENT) {
+            throw new ValidationException("Invoice allocations are only allowed on customer payments, not "
+                    + requestDto.getReceiptType());
+        }
+        InvoiceAllocationRules.validate(requested, SalesInvoiceAllocationDto::salesInvoiceId,
+                SalesInvoiceAllocationDto::amount, requestDto.getAmount(), "sales invoice", "receipt");
+        return requested.stream()
+                .map(allocation -> new BankReceiptAllocation(allocation.salesInvoiceId(), allocation.amount()))
+                .toList();
+    }
+
+    private static List<PaymentAllocation> settlementAllocations(BankReceipt receipt) {
+        return receipt.getAllocations().stream()
+                .map(allocation -> new PaymentAllocation(
+                        new DocumentRef(SettlementDocumentTypes.SALES_INVOICE, allocation.getSalesInvoiceId()),
+                        allocation.getAmount()))
+                .toList();
     }
 
     private static SettlementKey settlementKey(BankReceipt receipt) {

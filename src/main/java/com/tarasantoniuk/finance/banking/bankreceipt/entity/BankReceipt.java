@@ -4,6 +4,11 @@ import com.tarasantoniuk.finance.banking.bankreceipt.enums.ReceiptType;
 import com.tarasantoniuk.finance.banking.common.entity.MonetaryDocument;
 import com.tarasantoniuk.finance.banking.common.enums.TransactionType;
 import jakarta.persistence.*;
+import org.hibernate.annotations.BatchSize;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * Bank Receipt - document representing money received into bank account.
@@ -48,6 +53,15 @@ public class BankReceipt extends MonetaryDocument {
     @Column(length = 100)
     private String incomingDocumentNumber;
 
+    /**
+     * Explicit sales invoice allocations of a customer payment. Empty means: settle the customer's unpaid
+     * invoices oldest due date first.
+     */
+    @ElementCollection
+    @CollectionTable(name = "bank_receipt_allocations", joinColumns = @JoinColumn(name = "receipt_id"))
+    @BatchSize(size = 50)
+    private List<BankReceiptAllocation> allocations = new ArrayList<>();
+
     // Getters and Setters
 
     public Long getId() {
@@ -56,6 +70,15 @@ public class BankReceipt extends MonetaryDocument {
 
     public void setId(Long id) {
         this.id = id;
+    }
+
+    public List<BankReceiptAllocation> getAllocations() {
+        return Collections.unmodifiableList(allocations);
+    }
+
+    public void replaceAllocations(List<BankReceiptAllocation> newAllocations) {
+        allocations.clear();
+        allocations.addAll(newAllocations);
     }
 
     public ReceiptType getReceiptType() {
