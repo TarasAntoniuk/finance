@@ -29,6 +29,8 @@ public record SalesInvoiceRequest(
         @Schema(description = "BT-5")
         @NotNull
         Long currencyId,
+        @Schema(description = "Active warehouse of the organization the goods lines are issued from; required when a line has a GOODS item", example = "1")
+        Long warehouseId,
         @Schema(description = "BT-10, the customer's reference such as a purchase order number")
         @Size(max = 100)
         String buyerReference,

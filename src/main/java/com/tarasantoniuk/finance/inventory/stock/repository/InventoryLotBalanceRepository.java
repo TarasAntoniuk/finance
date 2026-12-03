@@ -2,10 +2,27 @@ package com.tarasantoniuk.finance.inventory.stock.repository;
 
 import com.tarasantoniuk.finance.inventory.stock.entity.InventoryLotBalance;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 public interface InventoryLotBalanceRepository extends JpaRepository<InventoryLotBalance, Long> {
 
     Optional<InventoryLotBalance> findByWarehouseIdAndLotId(Long warehouseId, Long lotId);
+
+    /**
+     * Lots of an item in a warehouse received on or before a moment, oldest first: the FIFO order.
+     */
+    @Query("""
+            SELECT b FROM InventoryLotBalance b
+            JOIN FETCH b.lot
+            WHERE b.warehouse.id = :warehouseId AND b.item.id = :itemId AND b.lotDateTime <= :dateTime
+            ORDER BY b.lotDateTime, b.lot.id
+            """)
+    List<InventoryLotBalance> findOldestFirst(@Param("warehouseId") Long warehouseId,
+                                              @Param("itemId") Long itemId,
+                                              @Param("dateTime") LocalDateTime dateTime);
 }

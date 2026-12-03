@@ -20,6 +20,7 @@ public interface SalesInvoiceRepository extends JpaRepository<SalesInvoice, Long
             JOIN FETCH i.customer
             JOIN FETCH i.contract
             JOIN FETCH i.currency
+            LEFT JOIN FETCH i.warehouse
             LEFT JOIN FETCH i.lines l
             LEFT JOIN FETCH l.item
             WHERE i.id = :id

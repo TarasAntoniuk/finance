@@ -11,6 +11,8 @@ import com.tarasantoniuk.finance.core.organization.entity.Organization;
 import com.tarasantoniuk.finance.inventory.common.TestDataFactoryInventory;
 import com.tarasantoniuk.finance.inventory.stock.entity.InventoryLotBalance;
 import com.tarasantoniuk.finance.inventory.stock.model.StockDocumentRef;
+import com.tarasantoniuk.finance.inventory.stock.model.StockIssue;
+import com.tarasantoniuk.finance.inventory.stock.model.StockIssueLine;
 import com.tarasantoniuk.finance.inventory.stock.model.StockReceipt;
 import com.tarasantoniuk.finance.inventory.stock.model.StockReceiptLine;
 import com.tarasantoniuk.finance.inventory.stock.repository.InventoryLotBalanceRepository;
@@ -111,6 +113,26 @@ class StockServiceIntegrationTest extends BaseIntegrationTest {
         stockService.reverse(new StockDocumentRef("TestReceipt", 99L));
 
         assertThat(movementRepository.findAll()).isEmpty();
+    }
+
+    @Test
+    void issue_WithoutLines_ShouldBeRefused() {
+        assertThatThrownBy(() -> stockService.issue(issue(List.of())))
+                .isInstanceOf(ValidationException.class);
+    }
+
+    @Test
+    void issue_WithZeroQuantity_ShouldBeRefused() {
+        stockService.receive(receipt(List.of(line("2", "30.00"))));
+
+        assertThatThrownBy(() -> stockService.issue(issue(List.of(new StockIssueLine(goods.getId(), BigDecimal.ZERO)))))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("quantity must be positive");
+    }
+
+    private StockIssue issue(List<StockIssueLine> lines) {
+        return new StockIssue(organization.getId(), warehouse.getId(), new StockDocumentRef("TestIssue", 1L),
+                RECEIVED_AT.plusDays(1), lines);
     }
 
     private StockReceipt receipt(List<StockReceiptLine> lines) {

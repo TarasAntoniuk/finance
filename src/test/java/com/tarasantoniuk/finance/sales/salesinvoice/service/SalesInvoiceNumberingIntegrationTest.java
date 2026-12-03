@@ -75,7 +75,7 @@ class SalesInvoiceNumberingIntegrationTest extends BaseIntegrationTest {
         itemRepository.save(item);
 
         SalesInvoiceRequest request = new SalesInvoiceRequest(organization.getId(), customer.getId(),
-                contract.getId(), LocalDate.of(YEAR, 11, 20), null, null, currency.getId(), null, null,
+                contract.getId(), LocalDate.of(YEAR, 11, 20), null, null, currency.getId(), null, null, null,
                 List.of(new SalesInvoiceLineRequest(item.getId(), null, BigDecimal.ONE, null,
                         new BigDecimal("100.00"), null, null)));
         firstId = invoiceService.create(request).id();

@@ -2,6 +2,7 @@ package com.tarasantoniuk.finance.sales.salesinvoice.entity;
 
 import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
 import com.tarasantoniuk.finance.core.invoice.entity.InvoiceDocument;
+import com.tarasantoniuk.finance.inventory.warehouse.entity.Warehouse;
 import com.tarasantoniuk.finance.settlement.model.SettlementDocumentTypes;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -50,6 +51,11 @@ public class SalesInvoice extends InvoiceDocument<SalesInvoiceLine> {
     @JoinColumn(name = "customer_id", nullable = false)
     private Counterparty customer;
 
+    /** Where the goods lines are issued from; required when the invoice has goods. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "warehouse_id")
+    private Warehouse warehouse;
+
     /** BT-1; empty until the first posting */
     @Column(length = 20)
     private String number;
@@ -90,5 +96,13 @@ public class SalesInvoice extends InvoiceDocument<SalesInvoiceLine> {
 
     public void setNumber(String number) {
         this.number = number;
+    }
+
+    public Warehouse getWarehouse() {
+        return warehouse;
+    }
+
+    public void setWarehouse(Warehouse warehouse) {
+        this.warehouse = warehouse;
     }
 }

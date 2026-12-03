@@ -6,6 +6,7 @@ import com.tarasantoniuk.finance.common.exception.InvalidOperationException;
 import com.tarasantoniuk.finance.common.exception.ResourceAlreadyExistsException;
 import com.tarasantoniuk.finance.common.exception.ResourceNotFoundException;
 import com.tarasantoniuk.finance.core.externalexchangerate.exception.ECBSyncException;
+import com.tarasantoniuk.finance.inventory.stock.exception.InsufficientStockException;
 import com.tarasantoniuk.finance.inventory.stock.exception.InventoryValuationException;
 import com.tarasantoniuk.finance.inventory.stock.exception.StockConflictException;
 import com.tarasantoniuk.finance.settlement.exception.SettlementConflictException;
@@ -83,6 +84,12 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleStockConflict(
             StockConflictException ex, HttpServletRequest request) {
         return buildErrorResponse(HttpStatus.CONFLICT, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(InsufficientStockException.class)
+    public ResponseEntity<ErrorResponse> handleInsufficientStock(
+            InsufficientStockException ex, HttpServletRequest request) {
+        return buildErrorResponse(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), request);
     }
 
     @ExceptionHandler(InventoryValuationException.class)

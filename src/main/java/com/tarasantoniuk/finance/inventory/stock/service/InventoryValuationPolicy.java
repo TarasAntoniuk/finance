@@ -1,6 +1,7 @@
 package com.tarasantoniuk.finance.inventory.stock.service;
 
 import com.tarasantoniuk.finance.core.accountingpolicy.entity.AccountingPolicy;
+import com.tarasantoniuk.finance.core.accountingpolicy.enums.InventoryValuationMethod;
 import com.tarasantoniuk.finance.core.accountingpolicy.repository.AccountingPolicyRepository;
 import com.tarasantoniuk.finance.inventory.stock.exception.InventoryValuationException;
 import org.springframework.stereotype.Component;
@@ -9,7 +10,7 @@ import java.time.LocalDate;
 
 /**
  * Reads how goods are valued from the organization's accounting policy for the year: costs are kept in
- * the policy currency only, until conversion of foreign-currency costs exists.
+ * the policy currency only, until conversion of foreign-currency costs exists, and issued FIFO.
  */
 @Component
 public class InventoryValuationPolicy {
@@ -26,6 +27,17 @@ public class InventoryValuationPolicy {
             throw new InventoryValuationException("Goods are valued in " + policy.getCurrency().getCode()
                     + ", the accounting currency for " + date.getYear()
                     + "; costs in other currencies are not supported yet");
+        }
+    }
+
+    /**
+     * FIFO is the only method implemented; an empty method in the policy means FIFO.
+     */
+    public void requireFifo(Long organizationId, LocalDate date) {
+        InventoryValuationMethod method = findPolicy(organizationId, date).getInventoryValuationMethod();
+        if (method != null && method != InventoryValuationMethod.FIFO) {
+            throw new InventoryValuationException("The accounting policy for " + date.getYear() + " values goods by "
+                    + method + "; only FIFO is supported yet");
         }
     }
 
