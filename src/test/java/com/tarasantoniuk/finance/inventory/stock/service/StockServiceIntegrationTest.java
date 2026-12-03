@@ -1,0 +1,124 @@
+package com.tarasantoniuk.finance.inventory.stock.service;
+
+import com.tarasantoniuk.finance.common.BaseIntegrationTest;
+import com.tarasantoniuk.finance.common.exception.ValidationException;
+import com.tarasantoniuk.finance.core.common.TestDataCleanerCore;
+import com.tarasantoniuk.finance.core.common.TestDataFactoryCore;
+import com.tarasantoniuk.finance.core.country.entity.Country;
+import com.tarasantoniuk.finance.core.currency.entity.Currency;
+import com.tarasantoniuk.finance.core.item.entity.Item;
+import com.tarasantoniuk.finance.core.organization.entity.Organization;
+import com.tarasantoniuk.finance.inventory.common.TestDataFactoryInventory;
+import com.tarasantoniuk.finance.inventory.stock.entity.InventoryLotBalance;
+import com.tarasantoniuk.finance.inventory.stock.model.StockDocumentRef;
+import com.tarasantoniuk.finance.inventory.stock.model.StockReceipt;
+import com.tarasantoniuk.finance.inventory.stock.model.StockReceiptLine;
+import com.tarasantoniuk.finance.inventory.stock.repository.InventoryLotBalanceRepository;
+import com.tarasantoniuk.finance.inventory.stock.repository.InventoryMovementRepository;
+import com.tarasantoniuk.finance.inventory.warehouse.entity.Warehouse;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+@DisplayName("Stock service")
+class StockServiceIntegrationTest extends BaseIntegrationTest {
+
+    private static final LocalDateTime RECEIVED_AT = LocalDateTime.of(2026, 5, 4, 10, 0);
+    private static final StockDocumentRef RECEIPT = new StockDocumentRef("TestReceipt", 1L);
+
+    @Autowired private StockService stockService;
+    @Autowired private InventoryLotBalanceRepository lotBalanceRepository;
+    @Autowired private InventoryMovementRepository movementRepository;
+    @Autowired private TestDataFactoryCore factoryCore;
+    @Autowired private TestDataFactoryInventory factoryInventory;
+    @Autowired private TestDataCleanerCore cleanerCore;
+
+    private Organization organization;
+    private Currency uah;
+    private Warehouse warehouse;
+    private Item goods;
+
+    @BeforeEach
+    void setUp() {
+        cleanerCore.cleanAll();
+        Country country = factoryCore.createUkraine();
+        uah = factoryCore.createUAH();
+        organization = factoryCore.createOrganization("Own LLC", "UA100", country);
+        factoryInventory.createAccountingPolicy(organization, RECEIVED_AT.getYear(), uah);
+        warehouse = factoryInventory.createWarehouse(organization, "MAIN");
+        goods = factoryInventory.createGoods("CHAIR");
+    }
+
+    @AfterEach
+    void tearDown() {
+        cleanerCore.cleanAll();
+    }
+
+    @Test
+    void receive_WithoutLines_ShouldBeRefused() {
+        assertThatThrownBy(() -> stockService.receive(receipt(List.of())))
+                .isInstanceOf(ValidationException.class);
+    }
+
+    @Test
+    void receive_WithZeroQuantity_ShouldBeRefused() {
+        assertThatThrownBy(() -> stockService.receive(receipt(List.of(line("0", "10.00")))))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("quantity must be positive");
+    }
+
+    @Test
+    void receive_WithNegativeCost_ShouldBeRefused() {
+        assertThatThrownBy(() -> stockService.receive(receipt(List.of(line("1", "-10.00")))))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("cost must not be negative");
+    }
+
+    @Test
+    void receive_FreeGoods_ShouldKeepZeroCost() {
+        stockService.receive(receipt(List.of(line("3", "0.00"))));
+
+        List<InventoryLotBalance> balances = lotBalanceRepository.findAll();
+        assertThat(balances).singleElement().satisfies(balance -> {
+            assertThat(balance.getQuantity()).isEqualByComparingTo("3");
+            assertThat(balance.getCost()).isEqualByComparingTo("0");
+            assertThat(balance.getLotDateTime()).isEqualTo(RECEIVED_AT);
+        });
+    }
+
+    @Test
+    void reverse_Twice_ShouldWriteStornoOnce() {
+        stockService.receive(receipt(List.of(line("2", "30.00"))));
+
+        stockService.reverse(RECEIPT);
+        stockService.reverse(RECEIPT);
+
+        assertThat(lotBalanceRepository.findAll()).isEmpty();
+        assertThat(movementRepository.findAll()).hasSize(2);
+    }
+
+    @Test
+    void reverse_OfDocumentWithoutStock_ShouldDoNothing() {
+        stockService.reverse(new StockDocumentRef("TestReceipt", 99L));
+
+        assertThat(movementRepository.findAll()).isEmpty();
+    }
+
+    private StockReceipt receipt(List<StockReceiptLine> lines) {
+        return new StockReceipt(organization.getId(), warehouse.getId(), RECEIPT, RECEIVED_AT, uah.getId(),
+                "Test receipt", lines);
+    }
+
+    private StockReceiptLine line(String quantity, String cost) {
+        return new StockReceiptLine(goods.getId(), new BigDecimal(quantity), new BigDecimal(cost));
+    }
+}

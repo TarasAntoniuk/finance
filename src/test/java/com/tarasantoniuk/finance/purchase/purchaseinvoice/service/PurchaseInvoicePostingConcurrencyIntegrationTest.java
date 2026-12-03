@@ -71,7 +71,7 @@ class PurchaseInvoicePostingConcurrencyIntegrationTest extends BaseIntegrationTe
         Contract contract = factoryCore.createSupplierContract(organization, supplier);
         invoiceId = invoiceService.create(new PurchaseInvoiceRequest(organization.getId(), supplier.getId(),
                 contract.getId(), "INV-1",
-                LocalDate.now(), LocalDate.now().plusDays(30), null, currency.getId(), null, null,
+                LocalDate.now(), LocalDate.now().plusDays(30), null, currency.getId(), null, null, null,
                 List.of(new PurchaseInvoiceLineRequest(item.getId(), null, BigDecimal.ONE, null,
                         new BigDecimal("100.00"), null, null)))).id();
     }

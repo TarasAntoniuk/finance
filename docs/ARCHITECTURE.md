@@ -58,6 +58,11 @@ com.tarasantoniuk.finance
 ├── sales/                    (Sales Module - Depends on Settlement and Core)
 │   └── salesinvoice/         Sales invoice, numbered on posting
 │
+├── inventory/                (Inventory Module - Depends on Core)
+│   ├── warehouse/            Warehouses of an organization
+│   ├── stock/                Lots, append-only stock movements, lot balances
+│   └── report/               Stock balances and turnovers by warehouse, item and lot
+│
 └── security/                 (Security Module - Cross-cutting)
     ├── auth/                 Register, login, Google sign-in, refresh, logout; per-client rate limit
     ├── jwt/                  JWT generation & validation, JwtAuthenticationFilter
@@ -80,7 +85,7 @@ Core Module (Country, Organization, Counterparty, Currency, AccountingPolicy, Ex
 Common Infrastructure (BaseEntity, BaseDocument, SnapshotValidity)
 ```
 
-**Rule**: Banking → Settlement → Core → Common and Purchase → Settlement → Core → Common, unidirectional only. Banking and Purchase do not depend on each other; they share settlement document type names through `SettlementDocumentTypes`. Security is cross-cutting.
+**Rule**: Banking → Settlement → Core → Common and Purchase → Settlement → Core → Common, unidirectional only. Banking and Purchase do not depend on each other; they share settlement document type names through `SettlementDocumentTypes`. Purchase and Sales → Inventory → Core; Inventory does not depend on Settlement. Security is cross-cutting.
 
 ---
 
@@ -204,15 +209,16 @@ Client                          Server
 | `/api/organizations/**` | GET | Any authenticated |
 | `/api/organizations/**` | PUT/PATCH | USER or ADMIN (USER: own organization only, enforced in the service) |
 | `/api/organizations/**` | POST/DELETE | ADMIN |
-| Operational data: counterparties, items, accounting policies, bank accounts, receipts, payments, purchase invoices | GET | Any authenticated |
+| Operational data: counterparties, items, accounting policies, bank accounts, receipts, payments, purchase and sales invoices, warehouses | GET | Any authenticated |
 | Operational data | POST/PUT/PATCH | USER or ADMIN |
 | Operational data | DELETE | ADMIN |
 | `/api/settlements/**` | GET | Any authenticated (scoped to the caller's organization) |
+| `/api/inventory/reports/**` | GET | Any authenticated (scoped to the caller's organization) |
 | Anything else under `/api/**` | Any | Any authenticated |
 
 ### Organization Scoping
 
-Endpoint roles alone do not stop a USER from reading another organization's data. Reads in `OrganizationService`, `BankAccountService`, `BankAccountBalanceService`, `BankAccountTransactionService`, `BankReceiptService`, `BankPaymentService`, `AccountingPolicyService`, `AccountBalanceReportService`, `AccountTurnoverReportService`, `PurchaseInvoiceService` and `SettlementQueryService` are filtered by the caller's active organization. Counterparties and items are deliberately global. ADMIN is unrestricted; a caller without an active organization gets 403. Filtering uses explicit `organizationId` arguments in repository queries.
+Endpoint roles alone do not stop a USER from reading another organization's data. Reads in `OrganizationService`, `BankAccountService`, `BankAccountBalanceService`, `BankAccountTransactionService`, `BankReceiptService`, `BankPaymentService`, `AccountingPolicyService`, `AccountBalanceReportService`, `AccountTurnoverReportService`, `PurchaseInvoiceService`, `SalesInvoiceService`, `SettlementQueryService`, `ContractService`, `WarehouseService` and `StockReportService` are filtered by the caller's active organization. Counterparties and items are deliberately global. ADMIN is unrestricted; a caller without an active organization gets 403. Filtering uses explicit `organizationId` arguments in repository queries.
 
 ### Error Semantics
 - **401** — no valid identity: missing, expired, blacklisted or revoked token; missing or invalid refresh cookie
@@ -390,6 +396,27 @@ Reports read only the open items, so their cost does not grow with history. Ever
 **Sales invoice numbers.** The first posting takes the next number of the organization and issue year from `sales_invoice_number_series` with one upsert. The counter row stays locked until the posting commits: concurrent postings wait, and a rolled-back posting returns its number. The number is kept after unposting, and a numbered draft cannot be deleted, so the series has no gaps.
 
 **Not yet:** customer receipts with allocation, refunds to customers, credit notes, ageing buckets, Peppol/UBL import.
+
+## Inventory and Lots
+
+```
+PurchaseInvoice with GOODS lines ──post──▶ StockService.receive: one lot per item, cost = net amount
+    (warehouseId required)                 (accounting policy currency only; VAT stays out of cost)
+    ↓
+GET /api/inventory/reports/balances   — quantity and cost at the end of a date
+GET /api/inventory/reports/turnovers  — opening, received, issued, closing for a period
+    (groupBy any of WAREHOUSE, ITEM, LOT)
+```
+
+- **Lot** — the receipt document is the lot: one `inventory_lots` row per (document, item), ordered by the document date for FIFO. It is kept after unposting and reused on reposting.
+- **`inventory_movements`** — append-only. Key: organization, warehouse, item, lot. Quantity and cost are signed (positive in, negative out); `direction` is `RECEIPT` or `ISSUE`. Reversal writes storno rows that keep the original direction, so a reversed document nets to zero in its turnover column.
+- **`inventory_lot_balances`** — current quantity and cost per warehouse and lot, kept in step in the same transaction. A row exists only while the quantity is positive.
+- **Valuation** — the accounting policy of the organization and year gives the cost currency. Goods in another currency, or without a policy for the year, are refused with 422. FIFO is the default method.
+- **Locking** — every stock write locks the warehouse row first. Lock order across the system: document → number series → bank account → counterparty → warehouse.
+- **Reversal** — a receipt cannot be unposted while other documents have taken goods from its lots (409).
+- **Units** — goods lines must use the item's unit; there is no unit conversion.
+
+**Next:** FIFO issue by sales invoices, reservations on sales invoice drafts.
 
 ## Design Decisions
 

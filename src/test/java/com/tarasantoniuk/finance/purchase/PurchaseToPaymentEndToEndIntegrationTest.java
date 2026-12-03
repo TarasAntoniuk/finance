@@ -164,7 +164,7 @@ class PurchaseToPaymentEndToEndIntegrationTest extends BaseIntegrationTest {
     private long postedInvoice(String number, String hours, int dueInDays) {
         long id = invoiceService.create(new PurchaseInvoiceRequest(organization.getId(), supplier.getId(),
                 contract.getId(), number,
-                LocalDate.now().minusDays(1), LocalDate.now().plusDays(dueInDays), null, currency.getId(), null, null,
+                LocalDate.now().minusDays(1), LocalDate.now().plusDays(dueInDays), null, currency.getId(), null, null, null,
                 List.of(new PurchaseInvoiceLineRequest(consulting.getId(), null, new BigDecimal(hours), null,
                         new BigDecimal("100.00"), null, null)))).id();
         invoiceService.post(id);

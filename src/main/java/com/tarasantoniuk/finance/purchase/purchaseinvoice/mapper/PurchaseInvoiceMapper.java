@@ -23,6 +23,8 @@ public class PurchaseInvoiceMapper {
                 invoice.getDueDate(),
                 invoice.getTransactionDateTime(),
                 invoice.getCurrency().getCode(),
+                invoice.getWarehouse() != null ? invoice.getWarehouse().getId() : null,
+                invoice.getWarehouse() != null ? invoice.getWarehouse().getName() : null,
                 invoice.getBuyerReference(),
                 invoice.getDescription(),
                 invoice.getStatus(),

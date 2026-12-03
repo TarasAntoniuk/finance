@@ -6,6 +6,8 @@ import com.tarasantoniuk.finance.common.exception.InvalidOperationException;
 import com.tarasantoniuk.finance.common.exception.ResourceAlreadyExistsException;
 import com.tarasantoniuk.finance.common.exception.ResourceNotFoundException;
 import com.tarasantoniuk.finance.core.externalexchangerate.exception.ECBSyncException;
+import com.tarasantoniuk.finance.inventory.stock.exception.InventoryValuationException;
+import com.tarasantoniuk.finance.inventory.stock.exception.StockConflictException;
 import com.tarasantoniuk.finance.settlement.exception.SettlementConflictException;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -75,6 +77,18 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleSettlementConflict(
             SettlementConflictException ex, HttpServletRequest request) {
         return buildErrorResponse(HttpStatus.CONFLICT, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(StockConflictException.class)
+    public ResponseEntity<ErrorResponse> handleStockConflict(
+            StockConflictException ex, HttpServletRequest request) {
+        return buildErrorResponse(HttpStatus.CONFLICT, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(InventoryValuationException.class)
+    public ResponseEntity<ErrorResponse> handleInventoryValuation(
+            InventoryValuationException ex, HttpServletRequest request) {
+        return buildErrorResponse(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), request);
     }
 
     // ========== ECB SYNC EXCEPTIONS ==========

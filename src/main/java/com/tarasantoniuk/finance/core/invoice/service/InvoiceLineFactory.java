@@ -14,7 +14,7 @@ import java.util.function.Supplier;
 
 /**
  * Builds invoice lines from client input: the item must exist and be active, unit code and VAT default
- * to the item's values, and the VAT category must allow the rate.
+ * to the item's values, goods keep the item's unit, and the VAT category must allow the rate.
  */
 @Component
 public class InvoiceLineFactory {
@@ -48,6 +48,10 @@ public class InvoiceLineFactory {
         line.setQuantity(input.quantity());
         line.setUnitPriceNet(input.unitPriceNet());
         line.setUnitCode(input.unitCode() != null ? input.unitCode() : item.getUnitCode());
+        if (line.isGoods() && !line.getUnitCode().equals(item.getUnitCode())) {
+            throw new ValidationException("Line " + lineNumber + ": goods are counted in " + item.getUnitCode()
+                    + ", the unit of item " + item.getCode() + "; unit conversion is not supported");
+        }
         line.setVatCategory(input.vatCategory() != null ? input.vatCategory() : item.getVatCategory());
         line.setVatRate(input.vatRate() != null ? input.vatRate() : item.getVatRate());
         if (!line.getVatCategory().isConsistentWith(line.getVatRate())) {

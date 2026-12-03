@@ -12,6 +12,11 @@ import com.tarasantoniuk.finance.core.counterparty.repository.CounterpartyReposi
 import com.tarasantoniuk.finance.core.currency.repository.CurrencyRepository;
 import com.tarasantoniuk.finance.core.invoice.service.InvoiceLineFactory;
 import com.tarasantoniuk.finance.core.organization.repository.OrganizationRepository;
+import com.tarasantoniuk.finance.inventory.stock.model.StockDocumentRef;
+import com.tarasantoniuk.finance.inventory.stock.model.StockReceipt;
+import com.tarasantoniuk.finance.inventory.stock.model.StockReceiptLine;
+import com.tarasantoniuk.finance.inventory.stock.service.StockService;
+import com.tarasantoniuk.finance.inventory.warehouse.service.WarehouseService;
 import com.tarasantoniuk.finance.purchase.purchaseinvoice.dto.PurchaseInvoiceRequest;
 import com.tarasantoniuk.finance.purchase.purchaseinvoice.dto.PurchaseInvoiceResponse;
 import com.tarasantoniuk.finance.purchase.purchaseinvoice.dto.PurchaseInvoiceSummary;
@@ -33,14 +38,18 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * Purchase invoices: DRAFT documents are edited freely; posting opens the debt to the supplier in
- * counterparty settlements, unposting reverses it. Every status change and edit locks the invoice row.
+ * counterparty settlements and receives the goods lines into the warehouse as a lot, unposting reverses
+ * both. Every status change and edit locks the invoice row.
  */
 @Service
 @Transactional
 public class PurchaseInvoiceService {
+
+    private static final int LOT_LABEL_MAX_LENGTH = 255;
 
     private final PurchaseInvoiceRepository invoiceRepository;
     private final CounterpartyRepository counterpartyRepository;
@@ -49,6 +58,8 @@ public class PurchaseInvoiceService {
     private final OrganizationRepository organizationRepository;
     private final SettlementService settlementService;
     private final ContractService contractService;
+    private final WarehouseService warehouseService;
+    private final StockService stockService;
     private final OrganizationSecurityContext orgContext;
     private final PurchaseInvoiceMapper mapper;
 
@@ -59,6 +70,8 @@ public class PurchaseInvoiceService {
                                   OrganizationRepository organizationRepository,
                                   SettlementService settlementService,
                                   ContractService contractService,
+                                  WarehouseService warehouseService,
+                                  StockService stockService,
                                   OrganizationSecurityContext orgContext,
                                   PurchaseInvoiceMapper mapper) {
         this.invoiceRepository = invoiceRepository;
@@ -68,6 +81,8 @@ public class PurchaseInvoiceService {
         this.organizationRepository = organizationRepository;
         this.settlementService = settlementService;
         this.contractService = contractService;
+        this.warehouseService = warehouseService;
+        this.stockService = stockService;
         this.orgContext = orgContext;
         this.mapper = mapper;
     }
@@ -115,6 +130,7 @@ public class PurchaseInvoiceService {
 
         settlementService.postInvoice(settlementKey(invoice), documentRef(invoice),
                 invoice.getTransactionDateTime(), invoice.getDueDate(), invoice.getTotalGross());
+        receiveGoods(invoice);
 
         invoice.setStatus(DocumentStatus.POSTED);
         invoice.setPostedAt(LocalDateTime.now());
@@ -122,13 +138,15 @@ public class PurchaseInvoiceService {
     }
 
     /**
-     * Refused with 409 by settlements while payments are allocated to the invoice.
+     * Refused with 409 by settlements while payments are allocated to the invoice, and by stock while
+     * goods of its lot were issued.
      */
     public PurchaseInvoiceResponse unpost(Long id) {
         PurchaseInvoice invoice = findForChange(id);
         requireStatus(invoice, DocumentStatus.POSTED, "unpost");
 
         settlementService.reverse(documentRef(invoice));
+        stockService.reverse(stockRef(invoice));
 
         invoice.setStatus(DocumentStatus.DRAFT);
         invoice.setPostedAt(null);
@@ -159,6 +177,37 @@ public class PurchaseInvoiceService {
         invoice.setBuyerReference(request.buyerReference());
         invoice.setDescription(request.note());
         invoice.replaceLines(lineFactory.build(request.lines(), PurchaseInvoiceLine::new));
+        invoice.setWarehouse(warehouseService.resolveForGoods(!invoice.goodsLines().isEmpty(),
+                request.warehouseId(), organizationId));
+    }
+
+    /**
+     * The invoice becomes the lot of each item on its goods lines; the cost is the net amount, because
+     * VAT is recovered.
+     */
+    private void receiveGoods(PurchaseInvoice invoice) {
+        List<PurchaseInvoiceLine> goodsLines = invoice.goodsLines();
+        if (goodsLines.isEmpty()) {
+            return;
+        }
+        if (invoice.getWarehouse() == null) {
+            throw new ValidationException("A warehouse is required for goods lines");
+        }
+        stockService.receive(new StockReceipt(
+                invoice.getOrganization().getId(),
+                invoice.getWarehouse().getId(),
+                stockRef(invoice),
+                invoice.getTransactionDateTime(),
+                invoice.getCurrency().getId(),
+                lotLabel(invoice),
+                goodsLines.stream()
+                        .map(line -> new StockReceiptLine(line.getItem().getId(), line.getQuantity(), line.getLineNet()))
+                        .toList()));
+    }
+
+    private static String lotLabel(PurchaseInvoice invoice) {
+        String label = "Purchase invoice " + invoice.getSupplierInvoiceNumber() + ", " + invoice.getSupplier().getName();
+        return label.length() <= LOT_LABEL_MAX_LENGTH ? label : label.substring(0, LOT_LABEL_MAX_LENGTH);
     }
 
     private Counterparty findSupplier(Long supplierId) {
@@ -198,5 +247,9 @@ public class PurchaseInvoiceService {
 
     private static DocumentRef documentRef(PurchaseInvoice invoice) {
         return new DocumentRef(PurchaseInvoice.DOCUMENT_TYPE, invoice.getId());
+    }
+
+    private static StockDocumentRef stockRef(PurchaseInvoice invoice) {
+        return new StockDocumentRef(PurchaseInvoice.DOCUMENT_TYPE, invoice.getId());
     }
 }

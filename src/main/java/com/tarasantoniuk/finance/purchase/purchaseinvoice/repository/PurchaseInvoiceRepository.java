@@ -20,6 +20,7 @@ public interface PurchaseInvoiceRepository extends JpaRepository<PurchaseInvoice
             JOIN FETCH i.supplier
             JOIN FETCH i.contract
             JOIN FETCH i.currency
+            LEFT JOIN FETCH i.warehouse
             LEFT JOIN FETCH i.lines l
             LEFT JOIN FETCH l.item
             WHERE i.id = :id
