@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -12,6 +13,12 @@ import java.util.Optional;
 public interface InventoryLotBalanceRepository extends JpaRepository<InventoryLotBalance, Long> {
 
     Optional<InventoryLotBalance> findByWarehouseIdAndLotId(Long warehouseId, Long lotId);
+
+    @Query("""
+            SELECT COALESCE(SUM(b.quantity), 0) FROM InventoryLotBalance b
+            WHERE b.warehouse.id = :warehouseId AND b.item.id = :itemId
+            """)
+    BigDecimal sumOnHand(@Param("warehouseId") Long warehouseId, @Param("itemId") Long itemId);
 
     /**
      * Lots of an item in a warehouse received on or before a moment, oldest first: the FIFO order.

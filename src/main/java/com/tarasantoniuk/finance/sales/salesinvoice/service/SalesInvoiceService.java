@@ -15,6 +15,8 @@ import com.tarasantoniuk.finance.core.organization.repository.OrganizationReposi
 import com.tarasantoniuk.finance.inventory.stock.model.StockDocumentRef;
 import com.tarasantoniuk.finance.inventory.stock.model.StockIssue;
 import com.tarasantoniuk.finance.inventory.stock.model.StockIssueLine;
+import com.tarasantoniuk.finance.inventory.stock.model.StockReservation;
+import com.tarasantoniuk.finance.inventory.stock.service.StockReservationService;
 import com.tarasantoniuk.finance.inventory.stock.service.StockService;
 import com.tarasantoniuk.finance.inventory.warehouse.service.WarehouseService;
 import com.tarasantoniuk.finance.sales.salesinvoice.dto.SalesInvoiceRequest;
@@ -42,7 +44,8 @@ import java.util.List;
 /**
  * Sales invoices: DRAFT documents are edited freely. The first posting assigns the number; posting opens
  * the customer's debt in counterparty settlements, consumes the customer's unused advances and issues the
- * goods lines FIFO from the warehouse. Unposting reverses both and keeps the number. Every status change
+ * goods lines FIFO from the warehouse, using up the draft's reservation. Unposting reverses both and keeps
+ * the number. Every status change
  * and edit locks the invoice row.
  */
 @Service
@@ -59,6 +62,7 @@ public class SalesInvoiceService {
     private final ContractService contractService;
     private final WarehouseService warehouseService;
     private final StockService stockService;
+    private final StockReservationService reservationService;
     private final OrganizationSecurityContext orgContext;
     private final SalesInvoiceMapper mapper;
 
@@ -72,6 +76,7 @@ public class SalesInvoiceService {
                                ContractService contractService,
                                WarehouseService warehouseService,
                                StockService stockService,
+                               StockReservationService reservationService,
                                OrganizationSecurityContext orgContext,
                                SalesInvoiceMapper mapper) {
         this.invoiceRepository = invoiceRepository;
@@ -84,6 +89,7 @@ public class SalesInvoiceService {
         this.contractService = contractService;
         this.warehouseService = warehouseService;
         this.stockService = stockService;
+        this.reservationService = reservationService;
         this.orgContext = orgContext;
         this.mapper = mapper;
     }
@@ -93,14 +99,15 @@ public class SalesInvoiceService {
         SalesInvoice invoice = new SalesInvoice();
         invoice.setOrganization(organizationRepository.getReferenceById(organizationId));
         apply(request, invoice, organizationId);
-        return mapper.toResponse(invoiceRepository.save(invoice));
+        return respond(invoiceRepository.save(invoice));
     }
 
     public SalesInvoiceResponse update(Long id, SalesInvoiceRequest request) {
         SalesInvoice invoice = findForChange(id);
         requireStatus(invoice, DocumentStatus.DRAFT, "update");
+        reservationService.release(stockRef(invoice));
         apply(request, invoice, invoice.getOrganization().getId());
-        return mapper.toResponse(invoiceRepository.save(invoice));
+        return respond(invoiceRepository.save(invoice));
     }
 
     /**
@@ -113,12 +120,36 @@ public class SalesInvoiceService {
             throw new InvalidDocumentStatusException("Sales invoice " + invoice.getNumber()
                     + " has an issued number and cannot be deleted; correct it and post it again");
         }
+        reservationService.release(stockRef(invoice));
         invoiceRepository.delete(invoice);
+    }
+
+    /**
+     * Holds the goods lines in the invoice's warehouse until posting; reserving again replaces the
+     * previous reservation. Editing or deleting the draft releases it.
+     */
+    public SalesInvoiceResponse reserve(Long id) {
+        SalesInvoice invoice = findForChange(id);
+        requireStatus(invoice, DocumentStatus.DRAFT, "reserve");
+        List<SalesInvoiceLine> goodsLines = invoice.goodsLines();
+        if (goodsLines.isEmpty()) {
+            throw new ValidationException("The invoice has no goods lines to reserve");
+        }
+        reservationService.reserve(new StockReservation(invoice.getOrganization().getId(),
+                requireWarehouseId(invoice), stockRef(invoice), stockLines(goodsLines)));
+        return respond(invoice);
+    }
+
+    public SalesInvoiceResponse release(Long id) {
+        SalesInvoice invoice = findForChange(id);
+        requireStatus(invoice, DocumentStatus.DRAFT, "release");
+        reservationService.release(stockRef(invoice));
+        return respond(invoice);
     }
 
     @Transactional(readOnly = true)
     public SalesInvoiceResponse getById(Long id) {
-        return mapper.toResponse(findWithDetails(id));
+        return respond(findWithDetails(id));
     }
 
     @Transactional(readOnly = true)
@@ -146,7 +177,7 @@ public class SalesInvoiceService {
 
         invoice.setStatus(DocumentStatus.POSTED);
         invoice.setPostedAt(LocalDateTime.now());
-        return mapper.toResponse(invoiceRepository.save(invoice));
+        return respond(invoiceRepository.save(invoice));
     }
 
     /**
@@ -163,7 +194,7 @@ public class SalesInvoiceService {
 
         invoice.setStatus(DocumentStatus.DRAFT);
         invoice.setPostedAt(null);
-        return mapper.toResponse(invoiceRepository.save(invoice));
+        return respond(invoiceRepository.save(invoice));
     }
 
     private void apply(SalesInvoiceRequest request, SalesInvoice invoice, Long organizationId) {
@@ -197,18 +228,32 @@ public class SalesInvoiceService {
         if (goodsLines.isEmpty()) {
             return;
         }
-        if (invoice.getWarehouse() == null) {
-            throw new ValidationException("A warehouse is required for goods lines");
-        }
         List<BigDecimal> costs = stockService.issue(new StockIssue(
                 invoice.getOrganization().getId(),
-                invoice.getWarehouse().getId(),
+                requireWarehouseId(invoice),
                 stockRef(invoice),
                 invoice.getTransactionDateTime(),
-                goodsLines.stream().map(line -> new StockIssueLine(line.getItem().getId(), line.getQuantity())).toList()));
+                stockLines(goodsLines)));
         for (int index = 0; index < goodsLines.size(); index++) {
             goodsLines.get(index).setCostOfGoods(costs.get(index));
         }
+    }
+
+    private static Long requireWarehouseId(SalesInvoice invoice) {
+        if (invoice.getWarehouse() == null) {
+            throw new ValidationException("A warehouse is required for goods lines");
+        }
+        return invoice.getWarehouse().getId();
+    }
+
+    private static List<StockIssueLine> stockLines(List<SalesInvoiceLine> goodsLines) {
+        return goodsLines.stream()
+                .map(line -> new StockIssueLine(line.getItem().getId(), line.getQuantity()))
+                .toList();
+    }
+
+    private SalesInvoiceResponse respond(SalesInvoice invoice) {
+        return mapper.toResponse(invoice, reservationService.isReserved(stockRef(invoice)));
     }
 
     private Counterparty findCustomer(Long customerId) {

@@ -105,18 +105,38 @@ public class SalesInvoiceController {
             description = """
                     DRAFT → POSTED. The first posting assigns the next number of the organization and issue year
                     (SI-2026-00001, no gaps). Opens the debt with the invoice's due date and consumes the customer's
-                    unused advances under the same contract, oldest first.""")
+                    unused advances under the same contract, oldest first. Goods lines are issued FIFO from the
+                    warehouse: lots received on or before the invoice date, oldest first; the draft's reservation is
+                    used up.""")
     @ApiResponse(responseCode = "400", description = "The invoice total is not positive")
     @ApiResponse(responseCode = "409", description = "Not a DRAFT")
+    @ApiResponse(responseCode = "422", description = "Not enough free stock, or the accounting policy does not allow the goods to be valued")
     public ResponseEntity<SalesInvoiceResponse> post(@PathVariable Long id) {
         return ResponseEntity.ok(invoiceService.post(id));
     }
 
     @PostMapping("/{id}/unpost")
     @Operation(summary = "Unpost: reverse the customer's debt",
-            description = "POSTED → DRAFT; the number is kept. Refused while customer receipts are allocated to the invoice.")
+            description = "POSTED → DRAFT; the number is kept and the goods return to their lots. Refused while customer receipts are allocated to the invoice.")
     @ApiResponse(responseCode = "409", description = "Not POSTED, or receipts are allocated to the invoice")
     public ResponseEntity<SalesInvoiceResponse> unpost(@PathVariable Long id) {
         return ResponseEntity.ok(invoiceService.unpost(id));
+    }
+
+    @PostMapping("/{id}/reserve")
+    @Operation(summary = "Reserve the goods lines of a draft",
+            description = "Holds each goods item in the invoice's warehouse until posting, not tied to a lot. Reserving again replaces the previous reservation; editing or deleting the draft releases it.")
+    @ApiResponse(responseCode = "400", description = "The invoice has no goods lines")
+    @ApiResponse(responseCode = "409", description = "Not a DRAFT")
+    @ApiResponse(responseCode = "422", description = "Not enough free stock (on hand minus other reservations)")
+    public ResponseEntity<SalesInvoiceResponse> reserve(@PathVariable Long id) {
+        return ResponseEntity.ok(invoiceService.reserve(id));
+    }
+
+    @PostMapping("/{id}/release")
+    @Operation(summary = "Release the reservation of a draft")
+    @ApiResponse(responseCode = "409", description = "Not a DRAFT")
+    public ResponseEntity<SalesInvoiceResponse> release(@PathVariable Long id) {
+        return ResponseEntity.ok(invoiceService.release(id));
     }
 }

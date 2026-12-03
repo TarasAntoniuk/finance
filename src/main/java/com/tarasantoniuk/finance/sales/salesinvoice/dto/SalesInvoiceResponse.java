@@ -33,6 +33,8 @@ public record SalesInvoiceResponse(
         BigDecimal totalGross,
         @Schema(description = "Cost of the goods issued, in the accounting currency; null unless posted with goods lines")
         BigDecimal costOfGoods,
+        @Schema(description = "The draft holds its goods lines in the warehouse")
+        boolean reserved,
         List<VatBreakdown> vatBreakdown,
         List<SalesInvoiceLineResponse> lines
 ) {

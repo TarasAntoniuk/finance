@@ -18,7 +18,7 @@ import com.tarasantoniuk.finance.inventory.stock.model.StockReceiptLine;
 import com.tarasantoniuk.finance.inventory.stock.repository.InventoryLotBalanceRepository;
 import com.tarasantoniuk.finance.inventory.stock.repository.InventoryLotRepository;
 import com.tarasantoniuk.finance.inventory.stock.repository.InventoryMovementRepository;
-import com.tarasantoniuk.finance.inventory.warehouse.exception.WarehouseNotFoundException;
+import com.tarasantoniuk.finance.inventory.stock.repository.InventoryReservationRepository;
 import com.tarasantoniuk.finance.inventory.warehouse.repository.WarehouseRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,6 +53,7 @@ public class StockService {
     private final ItemRepository itemRepository;
     private final OrganizationRepository organizationRepository;
     private final InventoryValuationPolicy valuationPolicy;
+    private final InventoryReservationRepository reservationRepository;
 
     public StockService(InventoryMovementRepository movementRepository,
                         InventoryLotRepository lotRepository,
@@ -60,7 +61,8 @@ public class StockService {
                         WarehouseRepository warehouseRepository,
                         ItemRepository itemRepository,
                         OrganizationRepository organizationRepository,
-                        InventoryValuationPolicy valuationPolicy) {
+                        InventoryValuationPolicy valuationPolicy,
+                        InventoryReservationRepository reservationRepository) {
         this.movementRepository = movementRepository;
         this.lotRepository = lotRepository;
         this.lotBalanceRepository = lotBalanceRepository;
@@ -68,6 +70,7 @@ public class StockService {
         this.itemRepository = itemRepository;
         this.organizationRepository = organizationRepository;
         this.valuationPolicy = valuationPolicy;
+        this.reservationRepository = reservationRepository;
     }
 
     /**
@@ -80,7 +83,7 @@ public class StockService {
         }
         valuationPolicy.requireCostCurrency(receipt.organizationId(), receipt.dateTime().toLocalDate(),
                 receipt.currencyId());
-        lockWarehouse(receipt.warehouseId());
+        warehouseRepository.lockForStockWrite(receipt.warehouseId());
 
         for (StockReceiptLine line : mergeByItem(receipt.lines())) {
             InventoryLot lot = upsertLot(receipt, line.itemId());
@@ -93,7 +96,8 @@ public class StockService {
     /**
      * FIFO: each line takes lots of its item received on or before the issue date, oldest first. A partial
      * take costs its share of the lot; the last unit of a lot takes what is left of its cost, so rounding
-     * never leaves cost behind.
+     * never leaves cost behind. Goods other documents reserved cannot be taken; the document's own
+     * reservations are used up and released.
      *
      * @return the cost of each line, in the order of the lines
      */
@@ -102,13 +106,14 @@ public class StockService {
             throw new ValidationException("A stock issue needs at least one line");
         }
         valuationPolicy.requireFifo(issue.organizationId(), issue.dateTime().toLocalDate());
-        lockWarehouse(issue.warehouseId());
+        warehouseRepository.lockForStockWrite(issue.warehouseId());
 
         List<BigDecimal> costs = new ArrayList<>(issue.lines().size());
         for (StockIssueLine line : issue.lines()) {
             requirePositive(line.quantity(), "Issued quantity");
             costs.add(issueOldestFirst(issue, line));
         }
+        reservationRepository.deleteBySourceDocument(issue.document().type(), issue.document().id());
         return costs;
     }
 
@@ -125,7 +130,7 @@ public class StockService {
                 .map(movement -> movement.getWarehouse().getId())
                 .distinct()
                 .sorted()
-                .forEach(this::lockWarehouse);
+                .forEach(warehouseRepository::lockForStockWrite);
         ensureLotsUnused(document);
 
         Set<Long> alreadyReversed = movements.stream()
@@ -137,6 +142,7 @@ public class StockService {
                 .filter(movement -> movement.getStornoOfId() == null)
                 .filter(movement -> !alreadyReversed.contains(movement.getId()))
                 .forEach(this::writeStorno);
+        ensureReservationsCovered(movements);
     }
 
     private BigDecimal issueOldestFirst(StockIssue issue, StockIssueLine line) {
@@ -172,11 +178,23 @@ public class StockService {
                 .map(InventoryLotBalance::getQuantity)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         if (available.compareTo(line.quantity()) < 0) {
-            String item = itemRepository.findById(line.itemId()).map(Item::getCode).orElse("#" + line.itemId());
-            throw new InsufficientStockException("Item " + item + ": "
-                    + line.quantity().stripTrailingZeros().toPlainString() + " to issue, but only "
-                    + available.stripTrailingZeros().toPlainString() + " received on or before "
+            throw new InsufficientStockException("Item " + itemCode(line.itemId()) + ": "
+                    + plain(line.quantity()) + " to issue, but only "
+                    + plain(available) + " received on or before "
                     + issue.dateTime() + " is left in the warehouse");
+        }
+        ensureNotReservedByOthers(issue, line);
+    }
+
+    private void ensureNotReservedByOthers(StockIssue issue, StockIssueLine line) {
+        BigDecimal onHand = lotBalanceRepository.sumOnHand(issue.warehouseId(), line.itemId());
+        BigDecimal reservedByOthers = reservationRepository.sumReservedByOthers(issue.warehouseId(), line.itemId(),
+                issue.document().type(), issue.document().id());
+        BigDecimal free = onHand.subtract(reservedByOthers);
+        if (line.quantity().compareTo(free) > 0) {
+            throw new InsufficientStockException("Item " + itemCode(line.itemId()) + ": "
+                    + plain(line.quantity()) + " to issue, but only " + plain(free.max(BigDecimal.ZERO))
+                    + " is free; " + plain(reservedByOthers) + " is reserved by other documents");
         }
     }
 
@@ -210,9 +228,38 @@ public class StockService {
         BigDecimal movedByOthers = movementRepository.sumQuantityMovedByOtherDocuments(document.type(), document.id());
         if (movedByOthers.signum() != 0) {
             throw new StockConflictException(document.type() + " #" + document.id() + ": "
-                    + movedByOthers.abs().stripTrailingZeros().toPlainString()
+                    + plain(movedByOthers.abs())
                     + " of its goods were already taken by other documents; reverse those documents first");
         }
+    }
+
+    /**
+     * Reversing a receipt takes goods away; draft documents must still find what they reserved.
+     */
+    private void ensureReservationsCovered(List<InventoryMovement> movements) {
+        movements.stream()
+                .filter(movement -> movement.getStornoOfId() == null && movement.getQuantity().signum() > 0)
+                .map(movement -> new WarehouseItem(movement.getWarehouse().getId(), movement.getItem().getId()))
+                .distinct()
+                .forEach(this::ensureReservationCovered);
+    }
+
+    private void ensureReservationCovered(WarehouseItem key) {
+        BigDecimal onHand = lotBalanceRepository.sumOnHand(key.warehouseId(), key.itemId());
+        BigDecimal reserved = reservationRepository.sumReserved(key.warehouseId(), key.itemId());
+        if (reserved.compareTo(onHand) > 0) {
+            throw new StockConflictException("Item " + itemCode(key.itemId()) + ": " + plain(reserved)
+                    + " is reserved by draft documents but only " + plain(onHand)
+                    + " would be left; release those reservations first");
+        }
+    }
+
+    private String itemCode(Long itemId) {
+        return itemRepository.findById(itemId).map(Item::getCode).orElse("#" + itemId);
+    }
+
+    private static String plain(BigDecimal value) {
+        return value.stripTrailingZeros().toPlainString();
     }
 
     private void writeStorno(InventoryMovement original) {
@@ -271,15 +318,13 @@ public class StockService {
         return balance;
     }
 
-    private void lockWarehouse(Long warehouseId) {
-        warehouseRepository.findByIdForUpdate(warehouseId)
-                .orElseThrow(() -> new WarehouseNotFoundException(warehouseId));
-    }
-
     private static void requirePositive(BigDecimal value, String what) {
         if (value == null || value.signum() <= 0) {
             throw new ValidationException(what + " must be positive");
         }
+    }
+
+    private record WarehouseItem(Long warehouseId, Long itemId) {
     }
 
     private record MovementDraft(Long organizationId,

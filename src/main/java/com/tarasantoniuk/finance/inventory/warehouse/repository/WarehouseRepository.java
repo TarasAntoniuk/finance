@@ -1,6 +1,7 @@
 package com.tarasantoniuk.finance.inventory.warehouse.repository;
 
 import com.tarasantoniuk.finance.inventory.warehouse.entity.Warehouse;
+import com.tarasantoniuk.finance.inventory.warehouse.exception.WarehouseNotFoundException;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -22,6 +23,13 @@ public interface WarehouseRepository extends JpaRepository<Warehouse, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT w FROM Warehouse w WHERE w.id = :id")
     Optional<Warehouse> findByIdForUpdate(@Param("id") Long id);
+
+    /**
+     * Locks the warehouse for a stock or reservation write; all such writes in one warehouse are serialised.
+     */
+    default void lockForStockWrite(Long id) {
+        findByIdForUpdate(id).orElseThrow(() -> new WarehouseNotFoundException(id));
+    }
 
     @Query("""
             SELECT COUNT(w) > 0 FROM Warehouse w

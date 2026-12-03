@@ -1,5 +1,6 @@
 package com.tarasantoniuk.finance.inventory.report.repository;
 
+import com.tarasantoniuk.finance.inventory.report.model.StockQuantityRow;
 import com.tarasantoniuk.finance.inventory.report.model.StockTotalsRow;
 import com.tarasantoniuk.finance.inventory.stock.entity.InventoryMovement;
 import com.tarasantoniuk.finance.inventory.stock.enums.MovementDirection;
@@ -42,4 +43,34 @@ public interface StockReportRepository extends Repository<InventoryMovement, Lon
                                     @Param("itemId") Long itemId,
                                     @Param("receipt") MovementDirection receipt,
                                     @Param("issue") MovementDirection issue);
+
+    @Query("""
+            SELECT new com.tarasantoniuk.finance.inventory.report.model.StockQuantityRow(
+                w.id, w.code, w.name, i.id, i.code, i.name, i.unitCode, SUM(b.quantity))
+            FROM InventoryLotBalance b
+            JOIN b.warehouse w
+            JOIN b.item i
+            WHERE b.organization.id = :organizationId
+              AND (:warehouseId IS NULL OR w.id = :warehouseId)
+              AND (:itemId IS NULL OR i.id = :itemId)
+            GROUP BY w.id, w.code, w.name, i.id, i.code, i.name, i.unitCode
+            """)
+    List<StockQuantityRow> findOnHand(@Param("organizationId") Long organizationId,
+                                      @Param("warehouseId") Long warehouseId,
+                                      @Param("itemId") Long itemId);
+
+    @Query("""
+            SELECT new com.tarasantoniuk.finance.inventory.report.model.StockQuantityRow(
+                w.id, w.code, w.name, i.id, i.code, i.name, i.unitCode, SUM(r.quantity))
+            FROM InventoryReservation r
+            JOIN r.warehouse w
+            JOIN r.item i
+            WHERE r.organization.id = :organizationId
+              AND (:warehouseId IS NULL OR w.id = :warehouseId)
+              AND (:itemId IS NULL OR i.id = :itemId)
+            GROUP BY w.id, w.code, w.name, i.id, i.code, i.name, i.unitCode
+            """)
+    List<StockQuantityRow> findReserved(@Param("organizationId") Long organizationId,
+                                        @Param("warehouseId") Long warehouseId,
+                                        @Param("itemId") Long itemId);
 }

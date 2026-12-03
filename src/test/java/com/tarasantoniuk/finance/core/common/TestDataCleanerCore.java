@@ -66,6 +66,7 @@ public class TestDataCleanerCore {
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void cleanAll() {
+        jdbcClient.sql("DELETE FROM inventory_reservations").update();
         jdbcClient.sql("DELETE FROM inventory_movements").update();
         jdbcClient.sql("DELETE FROM inventory_lot_balances").update();
         jdbcClient.sql("DELETE FROM inventory_lots").update();
