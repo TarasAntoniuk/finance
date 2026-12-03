@@ -22,6 +22,8 @@ public record SalesInvoiceResponse(
         LocalDate dueDate,
         LocalDateTime postingDateTime,
         String currencyCode,
+        Long warehouseId,
+        String warehouseName,
         String buyerReference,
         String note,
         DocumentStatus status,
@@ -29,6 +31,8 @@ public record SalesInvoiceResponse(
         BigDecimal totalNet,
         BigDecimal totalVat,
         BigDecimal totalGross,
+        @Schema(description = "Cost of the goods issued, in the accounting currency; null unless posted with goods lines")
+        BigDecimal costOfGoods,
         List<VatBreakdown> vatBreakdown,
         List<SalesInvoiceLineResponse> lines
 ) {

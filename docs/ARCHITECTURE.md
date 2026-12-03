@@ -403,6 +403,9 @@ Reports read only the open items, so their cost does not grow with history. Ever
 PurchaseInvoice with GOODS lines ──post──▶ StockService.receive: one lot per item, cost = net amount
     (warehouseId required)                 (accounting policy currency only; VAT stays out of cost)
     ↓
+SalesInvoice with GOODS lines ──post──▶ StockService.issue: FIFO, lots received on or before the
+    (warehouseId required)               invoice date, oldest first; each line keeps its cost of goods
+    ↓
 GET /api/inventory/reports/balances   — quantity and cost at the end of a date
 GET /api/inventory/reports/turnovers  — opening, received, issued, closing for a period
     (groupBy any of WAREHOUSE, ITEM, LOT)
@@ -413,10 +416,12 @@ GET /api/inventory/reports/turnovers  — opening, received, issued, closing for
 - **`inventory_lot_balances`** — current quantity and cost per warehouse and lot, kept in step in the same transaction. A row exists only while the quantity is positive.
 - **Valuation** — the accounting policy of the organization and year gives the cost currency. Goods in another currency, or without a policy for the year, are refused with 422. FIFO is the default method.
 - **Locking** — every stock write locks the warehouse row first. Lock order across the system: document → number series → bank account → counterparty → warehouse.
-- **Reversal** — a receipt cannot be unposted while other documents have taken goods from its lots (409).
+- **FIFO issue** — each goods line takes lots of its item received on or before the invoice date, oldest first, from their current balance. A partial take costs its share of the lot's remaining cost, rounded to cents; the last unit takes what is left, so a lot's cost is always used up exactly. Not enough stock → 422 and the whole posting rolls back. The accounting policy must value goods by FIFO (or leave the method empty).
+- **Backdated issues** are not re-costed: they take old lots from their current balance, so one may be refused when later issues already used those lots. Unpost the later issues and post in date order.
+- **Reversal** — a receipt cannot be unposted while other documents have taken goods from its lots (409). Unposting a sales invoice returns its goods to the lots they came from.
 - **Units** — goods lines must use the item's unit; there is no unit conversion.
 
-**Next:** FIFO issue by sales invoices, reservations on sales invoice drafts.
+**Next:** reservations on sales invoice drafts.
 
 ## Design Decisions
 

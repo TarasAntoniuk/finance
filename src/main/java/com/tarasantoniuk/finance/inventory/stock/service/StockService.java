@@ -1,14 +1,18 @@
 package com.tarasantoniuk.finance.inventory.stock.service;
 
 import com.tarasantoniuk.finance.common.exception.ValidationException;
+import com.tarasantoniuk.finance.core.item.entity.Item;
 import com.tarasantoniuk.finance.core.item.repository.ItemRepository;
 import com.tarasantoniuk.finance.core.organization.repository.OrganizationRepository;
 import com.tarasantoniuk.finance.inventory.stock.entity.InventoryLot;
 import com.tarasantoniuk.finance.inventory.stock.entity.InventoryLotBalance;
 import com.tarasantoniuk.finance.inventory.stock.entity.InventoryMovement;
 import com.tarasantoniuk.finance.inventory.stock.enums.MovementDirection;
+import com.tarasantoniuk.finance.inventory.stock.exception.InsufficientStockException;
 import com.tarasantoniuk.finance.inventory.stock.exception.StockConflictException;
 import com.tarasantoniuk.finance.inventory.stock.model.StockDocumentRef;
+import com.tarasantoniuk.finance.inventory.stock.model.StockIssue;
+import com.tarasantoniuk.finance.inventory.stock.model.StockIssueLine;
 import com.tarasantoniuk.finance.inventory.stock.model.StockReceipt;
 import com.tarasantoniuk.finance.inventory.stock.model.StockReceiptLine;
 import com.tarasantoniuk.finance.inventory.stock.repository.InventoryLotBalanceRepository;
@@ -20,7 +24,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,13 +35,16 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Writes stock. Called by the services of documents that bring goods in or take them out. Every write
+ * Writes stock. Called by the services of documents that bring goods in or take them out. Goods leave
+ * FIFO. Every write
  * locks the warehouse row first, so stock changes in one warehouse are serialised. Movements are
  * append-only; reversal writes storno rows. Lot balances are kept in step in the same transaction.
  */
 @Service
 @Transactional
 public class StockService {
+
+    private static final int COST_SCALE = 2;
 
     private final InventoryMovementRepository movementRepository;
     private final InventoryLotRepository lotRepository;
@@ -82,6 +91,28 @@ public class StockService {
     }
 
     /**
+     * FIFO: each line takes lots of its item received on or before the issue date, oldest first. A partial
+     * take costs its share of the lot; the last unit of a lot takes what is left of its cost, so rounding
+     * never leaves cost behind.
+     *
+     * @return the cost of each line, in the order of the lines
+     */
+    public List<BigDecimal> issue(StockIssue issue) {
+        if (issue.lines().isEmpty()) {
+            throw new ValidationException("A stock issue needs at least one line");
+        }
+        valuationPolicy.requireFifo(issue.organizationId(), issue.dateTime().toLocalDate());
+        lockWarehouse(issue.warehouseId());
+
+        List<BigDecimal> costs = new ArrayList<>(issue.lines().size());
+        for (StockIssueLine line : issue.lines()) {
+            requirePositive(line.quantity(), "Issued quantity");
+            costs.add(issueOldestFirst(issue, line));
+        }
+        return costs;
+    }
+
+    /**
      * Storno of everything the document wrote. Refused while other documents have taken goods from the
      * lots it brought in.
      */
@@ -106,6 +137,47 @@ public class StockService {
                 .filter(movement -> movement.getStornoOfId() == null)
                 .filter(movement -> !alreadyReversed.contains(movement.getId()))
                 .forEach(this::writeStorno);
+    }
+
+    private BigDecimal issueOldestFirst(StockIssue issue, StockIssueLine line) {
+        List<InventoryLotBalance> lots = lotBalanceRepository.findOldestFirst(issue.warehouseId(), line.itemId(),
+                issue.dateTime());
+        ensureAvailable(issue, line, lots);
+
+        BigDecimal remaining = line.quantity();
+        BigDecimal lineCost = BigDecimal.ZERO;
+        for (InventoryLotBalance lot : lots) {
+            if (remaining.signum() == 0) {
+                break;
+            }
+            BigDecimal quantity = remaining.min(lot.getQuantity());
+            BigDecimal cost = costOfTake(lot, quantity);
+            write(new MovementDraft(issue.organizationId(), issue.warehouseId(), lot.getLot(), issue.dateTime(),
+                    MovementDirection.ISSUE, quantity.negate(), cost.negate(), issue.document(), null));
+            remaining = remaining.subtract(quantity);
+            lineCost = lineCost.add(cost);
+        }
+        return lineCost;
+    }
+
+    private static BigDecimal costOfTake(InventoryLotBalance lot, BigDecimal quantity) {
+        if (quantity.compareTo(lot.getQuantity()) == 0) {
+            return lot.getCost();
+        }
+        return lot.getCost().multiply(quantity).divide(lot.getQuantity(), COST_SCALE, RoundingMode.HALF_UP);
+    }
+
+    private void ensureAvailable(StockIssue issue, StockIssueLine line, List<InventoryLotBalance> lots) {
+        BigDecimal available = lots.stream()
+                .map(InventoryLotBalance::getQuantity)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (available.compareTo(line.quantity()) < 0) {
+            String item = itemRepository.findById(line.itemId()).map(Item::getCode).orElse("#" + line.itemId());
+            throw new InsufficientStockException("Item " + item + ": "
+                    + line.quantity().stripTrailingZeros().toPlainString() + " to issue, but only "
+                    + available.stripTrailingZeros().toPlainString() + " received on or before "
+                    + issue.dateTime() + " is left in the warehouse");
+        }
     }
 
     private static List<StockReceiptLine> mergeByItem(List<StockReceiptLine> lines) {

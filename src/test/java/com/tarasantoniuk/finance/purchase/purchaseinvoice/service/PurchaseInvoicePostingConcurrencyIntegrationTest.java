@@ -1,6 +1,7 @@
 package com.tarasantoniuk.finance.purchase.purchaseinvoice.service;
 
 import com.tarasantoniuk.finance.common.BaseIntegrationTest;
+import com.tarasantoniuk.finance.common.ConcurrentCalls;
 import com.tarasantoniuk.finance.common.document.exception.InvalidDocumentStatusException;
 import com.tarasantoniuk.finance.core.common.TestDataCleanerCore;
 import com.tarasantoniuk.finance.core.common.TestDataFactoryCore;
@@ -20,19 +21,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.RepeatedTest;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -43,7 +35,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PurchaseInvoicePostingConcurrencyIntegrationTest extends BaseIntegrationTest {
 
     private static final int REPETITIONS = 5;
-    private static final long TIMEOUT_SECONDS = 30;
 
     @Autowired private PurchaseInvoiceService invoiceService;
     @Autowired private SettlementMovementRepository movementRepository;
@@ -83,43 +74,11 @@ class PurchaseInvoicePostingConcurrencyIntegrationTest extends BaseIntegrationTe
 
     @RepeatedTest(REPETITIONS)
     void doublePostShouldOpenTheDebtOnce() throws Exception {
-        List<Throwable> failures = runTogether(() -> invoiceService.post(invoiceId), () -> invoiceService.post(invoiceId));
+        List<Throwable> failures = ConcurrentCalls.runTogether(
+                () -> invoiceService.post(invoiceId), () -> invoiceService.post(invoiceId));
 
         assertThat(failures).singleElement().isInstanceOf(InvalidDocumentStatusException.class);
         assertThat(movementRepository.findAll()).singleElement()
                 .satisfies(movement -> assertThat(movement.getAmount()).isEqualByComparingTo("120.00"));
-    }
-
-    private static List<Throwable> runTogether(Runnable first, Runnable second) throws Exception {
-        Authentication caller = SecurityContextHolder.getContext().getAuthentication();
-        CyclicBarrier start = new CyclicBarrier(2);
-        ExecutorService executor = Executors.newFixedThreadPool(2);
-        try {
-            List<Future<?>> futures = List.of(
-                    executor.submit(() -> asCaller(caller, start, first)),
-                    executor.submit(() -> asCaller(caller, start, second)));
-            List<Throwable> failures = new ArrayList<>();
-            for (Future<?> future : futures) {
-                try {
-                    future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-                } catch (ExecutionException e) {
-                    failures.add(e.getCause());
-                }
-            }
-            return failures;
-        } finally {
-            executor.shutdownNow();
-        }
-    }
-
-    private static Void asCaller(Authentication caller, CyclicBarrier start, Runnable call) throws Exception {
-        SecurityContextHolder.getContext().setAuthentication(caller);
-        try {
-            start.await();
-            call.run();
-            return null;
-        } finally {
-            SecurityContextHolder.clearContext();
-        }
     }
 }

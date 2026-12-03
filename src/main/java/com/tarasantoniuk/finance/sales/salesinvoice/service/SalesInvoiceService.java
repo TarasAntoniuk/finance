@@ -12,6 +12,11 @@ import com.tarasantoniuk.finance.core.counterparty.repository.CounterpartyReposi
 import com.tarasantoniuk.finance.core.currency.repository.CurrencyRepository;
 import com.tarasantoniuk.finance.core.invoice.service.InvoiceLineFactory;
 import com.tarasantoniuk.finance.core.organization.repository.OrganizationRepository;
+import com.tarasantoniuk.finance.inventory.stock.model.StockDocumentRef;
+import com.tarasantoniuk.finance.inventory.stock.model.StockIssue;
+import com.tarasantoniuk.finance.inventory.stock.model.StockIssueLine;
+import com.tarasantoniuk.finance.inventory.stock.service.StockService;
+import com.tarasantoniuk.finance.inventory.warehouse.service.WarehouseService;
 import com.tarasantoniuk.finance.sales.salesinvoice.dto.SalesInvoiceRequest;
 import com.tarasantoniuk.finance.sales.salesinvoice.dto.SalesInvoiceResponse;
 import com.tarasantoniuk.finance.sales.salesinvoice.dto.SalesInvoiceSummary;
@@ -30,12 +35,15 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * Sales invoices: DRAFT documents are edited freely. The first posting assigns the number; posting opens
- * the customer's debt in counterparty settlements and consumes the customer's unused advances, unposting
- * reverses it and keeps the number. Every status change and edit locks the invoice row.
+ * the customer's debt in counterparty settlements, consumes the customer's unused advances and issues the
+ * goods lines FIFO from the warehouse. Unposting reverses both and keeps the number. Every status change
+ * and edit locks the invoice row.
  */
 @Service
 @Transactional
@@ -49,6 +57,8 @@ public class SalesInvoiceService {
     private final SalesInvoiceNumberGenerator numberGenerator;
     private final SettlementService settlementService;
     private final ContractService contractService;
+    private final WarehouseService warehouseService;
+    private final StockService stockService;
     private final OrganizationSecurityContext orgContext;
     private final SalesInvoiceMapper mapper;
 
@@ -60,6 +70,8 @@ public class SalesInvoiceService {
                                SalesInvoiceNumberGenerator numberGenerator,
                                SettlementService settlementService,
                                ContractService contractService,
+                               WarehouseService warehouseService,
+                               StockService stockService,
                                OrganizationSecurityContext orgContext,
                                SalesInvoiceMapper mapper) {
         this.invoiceRepository = invoiceRepository;
@@ -70,6 +82,8 @@ public class SalesInvoiceService {
         this.numberGenerator = numberGenerator;
         this.settlementService = settlementService;
         this.contractService = contractService;
+        this.warehouseService = warehouseService;
+        this.stockService = stockService;
         this.orgContext = orgContext;
         this.mapper = mapper;
     }
@@ -128,6 +142,7 @@ public class SalesInvoiceService {
 
         settlementService.postInvoice(settlementKey(invoice), documentRef(invoice),
                 invoice.getTransactionDateTime(), invoice.getDueDate(), invoice.getTotalGross());
+        issueGoods(invoice);
 
         invoice.setStatus(DocumentStatus.POSTED);
         invoice.setPostedAt(LocalDateTime.now());
@@ -135,13 +150,16 @@ public class SalesInvoiceService {
     }
 
     /**
-     * Refused with 409 by settlements while customer receipts are allocated to the invoice.
+     * Refused with 409 by settlements while customer receipts are allocated to the invoice. The goods return
+     * to the lots they were taken from.
      */
     public SalesInvoiceResponse unpost(Long id) {
         SalesInvoice invoice = findForChange(id);
         requireStatus(invoice, DocumentStatus.POSTED, "unpost");
 
         settlementService.reverse(documentRef(invoice));
+        stockService.reverse(stockRef(invoice));
+        invoice.goodsLines().forEach(line -> line.setCostOfGoods(null));
 
         invoice.setStatus(DocumentStatus.DRAFT);
         invoice.setPostedAt(null);
@@ -167,6 +185,30 @@ public class SalesInvoiceService {
         invoice.setBuyerReference(request.buyerReference());
         invoice.setDescription(request.note());
         invoice.replaceLines(lineFactory.build(request.lines(), SalesInvoiceLine::new));
+        invoice.setWarehouse(warehouseService.resolveForGoods(!invoice.goodsLines().isEmpty(),
+                request.warehouseId(), organizationId));
+    }
+
+    /**
+     * Each goods line takes its quantity FIFO and keeps the cost of what it took.
+     */
+    private void issueGoods(SalesInvoice invoice) {
+        List<SalesInvoiceLine> goodsLines = invoice.goodsLines();
+        if (goodsLines.isEmpty()) {
+            return;
+        }
+        if (invoice.getWarehouse() == null) {
+            throw new ValidationException("A warehouse is required for goods lines");
+        }
+        List<BigDecimal> costs = stockService.issue(new StockIssue(
+                invoice.getOrganization().getId(),
+                invoice.getWarehouse().getId(),
+                stockRef(invoice),
+                invoice.getTransactionDateTime(),
+                goodsLines.stream().map(line -> new StockIssueLine(line.getItem().getId(), line.getQuantity())).toList()));
+        for (int index = 0; index < goodsLines.size(); index++) {
+            goodsLines.get(index).setCostOfGoods(costs.get(index));
+        }
     }
 
     private Counterparty findCustomer(Long customerId) {
@@ -206,5 +248,9 @@ public class SalesInvoiceService {
 
     private static DocumentRef documentRef(SalesInvoice invoice) {
         return new DocumentRef(SalesInvoice.DOCUMENT_TYPE, invoice.getId());
+    }
+
+    private static StockDocumentRef stockRef(SalesInvoice invoice) {
+        return new StockDocumentRef(SalesInvoice.DOCUMENT_TYPE, invoice.getId());
     }
 }
