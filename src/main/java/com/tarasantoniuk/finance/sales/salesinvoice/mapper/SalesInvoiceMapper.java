@@ -13,7 +13,7 @@ import java.util.Objects;
 @Component
 public class SalesInvoiceMapper {
 
-    public SalesInvoiceResponse toResponse(SalesInvoice invoice) {
+    public SalesInvoiceResponse toResponse(SalesInvoice invoice, boolean reserved) {
         return new SalesInvoiceResponse(
                 invoice.getId(),
                 invoice.getOrganization().getId(),
@@ -36,6 +36,7 @@ public class SalesInvoiceMapper {
                 invoice.getTotalVat(),
                 invoice.getTotalGross(),
                 costOfGoods(invoice),
+                reserved,
                 invoice.vatBreakdown(),
                 invoice.getLines().stream().map(this::toLineResponse).toList());
     }

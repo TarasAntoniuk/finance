@@ -406,6 +406,7 @@ PurchaseInvoice with GOODS lines ──post──▶ StockService.receive: one l
 SalesInvoice with GOODS lines ──post──▶ StockService.issue: FIFO, lots received on or before the
     (warehouseId required)               invoice date, oldest first; each line keeps its cost of goods
     ↓
+GET /api/inventory/stock              — current on hand, reserved and free per warehouse and item
 GET /api/inventory/reports/balances   — quantity and cost at the end of a date
 GET /api/inventory/reports/turnovers  — opening, received, issued, closing for a period
     (groupBy any of WAREHOUSE, ITEM, LOT)
@@ -421,7 +422,9 @@ GET /api/inventory/reports/turnovers  — opening, received, issued, closing for
 - **Reversal** — a receipt cannot be unposted while other documents have taken goods from its lots (409). Unposting a sales invoice returns its goods to the lots they came from.
 - **Units** — goods lines must use the item's unit; there is no unit conversion.
 
-**Next:** reservations on sales invoice drafts.
+- **Reservations** (`inventory_reservations`) — `POST /api/sales-invoices/{id}/reserve` holds the draft's goods per warehouse and item, not per lot; `/release` frees them, and editing or deleting the draft releases them too. Free stock = on hand − reserved. Reserving or issuing more than the free stock answers 422; a document's own reservation counts as free for it, and posting uses it up. Unposting a receipt that would leave less on hand than is reserved is refused (409). Reservations lock the warehouse row like stock writes.
+
+**Next:** opening balances and surpluses, transfers between warehouses, write-offs, other valuation methods.
 
 ## Design Decisions
 

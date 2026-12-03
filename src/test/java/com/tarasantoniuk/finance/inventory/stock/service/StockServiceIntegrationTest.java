@@ -15,6 +15,7 @@ import com.tarasantoniuk.finance.inventory.stock.model.StockIssue;
 import com.tarasantoniuk.finance.inventory.stock.model.StockIssueLine;
 import com.tarasantoniuk.finance.inventory.stock.model.StockReceipt;
 import com.tarasantoniuk.finance.inventory.stock.model.StockReceiptLine;
+import com.tarasantoniuk.finance.inventory.stock.model.StockReservation;
 import com.tarasantoniuk.finance.inventory.stock.repository.InventoryLotBalanceRepository;
 import com.tarasantoniuk.finance.inventory.stock.repository.InventoryMovementRepository;
 import com.tarasantoniuk.finance.inventory.warehouse.entity.Warehouse;
@@ -38,6 +39,7 @@ class StockServiceIntegrationTest extends BaseIntegrationTest {
     private static final StockDocumentRef RECEIPT = new StockDocumentRef("TestReceipt", 1L);
 
     @Autowired private StockService stockService;
+    @Autowired private StockReservationService reservationService;
     @Autowired private InventoryLotBalanceRepository lotBalanceRepository;
     @Autowired private InventoryMovementRepository movementRepository;
     @Autowired private TestDataFactoryCore factoryCore;
@@ -128,6 +130,24 @@ class StockServiceIntegrationTest extends BaseIntegrationTest {
         assertThatThrownBy(() -> stockService.issue(issue(List.of(new StockIssueLine(goods.getId(), BigDecimal.ZERO)))))
                 .isInstanceOf(ValidationException.class)
                 .hasMessageContaining("quantity must be positive");
+    }
+
+    @Test
+    void reserve_WithoutLines_ShouldBeRefused() {
+        assertThatThrownBy(() -> reservationService.reserve(reservation(List.of())))
+                .isInstanceOf(ValidationException.class);
+    }
+
+    @Test
+    void reserve_WithZeroQuantity_ShouldBeRefused() {
+        assertThatThrownBy(() -> reservationService.reserve(
+                reservation(List.of(new StockIssueLine(goods.getId(), BigDecimal.ZERO)))))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("quantity must be positive");
+    }
+
+    private StockReservation reservation(List<StockIssueLine> lines) {
+        return new StockReservation(organization.getId(), warehouse.getId(), new StockDocumentRef("TestDraft", 1L), lines);
     }
 
     private StockIssue issue(List<StockIssueLine> lines) {
