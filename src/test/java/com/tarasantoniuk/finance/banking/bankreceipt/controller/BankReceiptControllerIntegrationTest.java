@@ -94,7 +94,7 @@ class BankReceiptControllerIntegrationTest extends BaseIntegrationTest {
         // Given
         BankReceiptRequestDto requestDto = new BankReceiptRequestDto();
         requestDto.setTransactionDateTime(LocalDateTime.of(2024, 1, 15, 9,0,0));
-        requestDto.setReceiptType(ReceiptType.CUSTOMER_PAYMENT);
+        requestDto.setReceiptType(ReceiptType.OTHER_INCOME);
         requestDto.setAmount(new BigDecimal("10000.00"));
         requestDto.setAccountId(bankAccount.getId());
         requestDto.setCounterpartyId(counterparty.getId());
@@ -112,7 +112,7 @@ class BankReceiptControllerIntegrationTest extends BaseIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").exists())
                 .andExpect(jsonPath("$.transactionDateTime").value("2024-01-15T09:00:00"))
-                .andExpect(jsonPath("$.receiptType").value("CUSTOMER_PAYMENT"))
+                .andExpect(jsonPath("$.receiptType").value("OTHER_INCOME"))
                 .andExpect(jsonPath("$.amount").value(10000.00))
                 .andExpect(jsonPath("$.status").value("DRAFT"))
                 .andExpect(jsonPath("$.bankCommission").value(50.00))
@@ -140,7 +140,7 @@ class BankReceiptControllerIntegrationTest extends BaseIntegrationTest {
         // Given
         BankReceiptRequestDto requestDto = new BankReceiptRequestDto();
         requestDto.setTransactionDateTime(LocalDateTime.of(2024, 1, 15, 9,0,0));
-        requestDto.setReceiptType(ReceiptType.CUSTOMER_PAYMENT);
+        requestDto.setReceiptType(ReceiptType.OTHER_INCOME);
         requestDto.setAccountId(bankAccount.getId());
         requestDto.setCounterpartyId(counterparty.getId());
         requestDto.setCurrencyId(currency.getId());
@@ -159,7 +159,7 @@ class BankReceiptControllerIntegrationTest extends BaseIntegrationTest {
         // Given
         BankReceiptRequestDto requestDto = new BankReceiptRequestDto();
         requestDto.setTransactionDateTime(LocalDateTime.of(2024, 1, 15, 9,0,0));
-        requestDto.setReceiptType(ReceiptType.CUSTOMER_PAYMENT);
+        requestDto.setReceiptType(ReceiptType.OTHER_INCOME);
         requestDto.setAmount(BigDecimal.ZERO);
         requestDto.setAccountId(bankAccount.getId());
         requestDto.setCounterpartyId(counterparty.getId());
@@ -179,7 +179,7 @@ class BankReceiptControllerIntegrationTest extends BaseIntegrationTest {
         // Given
         BankReceiptRequestDto requestDto = new BankReceiptRequestDto();
         requestDto.setTransactionDateTime(LocalDateTime.of(2024, 1, 15, 9,0,0));
-        requestDto.setReceiptType(ReceiptType.CUSTOMER_PAYMENT);
+        requestDto.setReceiptType(ReceiptType.OTHER_INCOME);
         requestDto.setAmount(new BigDecimal("-100.00"));
         requestDto.setAccountId(bankAccount.getId());
         requestDto.setCounterpartyId(counterparty.getId());
@@ -203,7 +203,7 @@ class BankReceiptControllerIntegrationTest extends BaseIntegrationTest {
 
         BankReceiptRequestDto requestDto = new BankReceiptRequestDto();
         requestDto.setTransactionDateTime(LocalDateTime.of(2024, 1, 15, 9,0,0));
-        requestDto.setReceiptType(ReceiptType.CUSTOMER_PAYMENT);
+        requestDto.setReceiptType(ReceiptType.OTHER_INCOME);
         requestDto.setAmount(new BigDecimal("1000.00"));
         requestDto.setAccountId(bankAccount.getId());
         requestDto.setCounterpartyId(counterparty.getId());
@@ -224,7 +224,7 @@ class BankReceiptControllerIntegrationTest extends BaseIntegrationTest {
         // Given
         BankReceiptRequestDto requestDto = new BankReceiptRequestDto();
         requestDto.setTransactionDateTime(LocalDateTime.of(2024, 1, 15, 9,0,0));
-        requestDto.setReceiptType(ReceiptType.CUSTOMER_PAYMENT);
+        requestDto.setReceiptType(ReceiptType.OTHER_INCOME);
         requestDto.setAmount(new BigDecimal("1000.00"));
         requestDto.setAccountId(99999L);
         requestDto.setCounterpartyId(counterparty.getId());
@@ -244,7 +244,7 @@ class BankReceiptControllerIntegrationTest extends BaseIntegrationTest {
         // Given
         BankReceiptRequestDto requestDto = new BankReceiptRequestDto();
         requestDto.setTransactionDateTime(LocalDateTime.of(2024, 1, 15, 9,0,0));
-        requestDto.setReceiptType(ReceiptType.CUSTOMER_PAYMENT);
+        requestDto.setReceiptType(ReceiptType.OTHER_INCOME);
         requestDto.setAmount(new BigDecimal("1000.00"));
         requestDto.setAccountId(bankAccount.getId());
         requestDto.setCounterpartyId(99999L);
@@ -266,7 +266,7 @@ class BankReceiptControllerIntegrationTest extends BaseIntegrationTest {
 
         BankReceiptRequestDto requestDto = new BankReceiptRequestDto();
         requestDto.setTransactionDateTime(LocalDateTime.of(2024, 1, 15, 9,0,0));
-        requestDto.setReceiptType(ReceiptType.CUSTOMER_PAYMENT);
+        requestDto.setReceiptType(ReceiptType.OTHER_INCOME);
         requestDto.setAmount(new BigDecimal("1000.00"));
         requestDto.setAccountId(bankAccount.getId());
         requestDto.setCounterpartyId(counterparty.getId());
@@ -290,7 +290,7 @@ class BankReceiptControllerIntegrationTest extends BaseIntegrationTest {
         // Given
         BankReceiptRequestDto requestDto = new BankReceiptRequestDto();
         requestDto.setTransactionDateTime(LocalDateTime.of(2024, 1, 15, 9,0,0));
-        requestDto.setReceiptType(ReceiptType.CUSTOMER_PAYMENT);
+        requestDto.setReceiptType(ReceiptType.OTHER_INCOME);
         requestDto.setAmount(new BigDecimal("1000.00"));
         requestDto.setAccountId(bankAccount.getId());
         requestDto.setCounterpartyId(counterparty.getId());
@@ -431,7 +431,7 @@ class BankReceiptControllerIntegrationTest extends BaseIntegrationTest {
         // Given
         BankReceiptRequestDto updateDto = new BankReceiptRequestDto();
         updateDto.setTransactionDateTime(LocalDateTime.now());
-        updateDto.setReceiptType(ReceiptType.CUSTOMER_PAYMENT);
+        updateDto.setReceiptType(ReceiptType.OTHER_INCOME);
         updateDto.setAmount(new BigDecimal("5000.00"));
         updateDto.setAccountId(bankAccount.getId());
         updateDto.setCounterpartyId(counterparty.getId());

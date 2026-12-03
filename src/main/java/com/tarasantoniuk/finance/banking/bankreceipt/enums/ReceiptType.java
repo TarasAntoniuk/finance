@@ -1,11 +1,13 @@
 package com.tarasantoniuk.finance.banking.bankreceipt.enums;
 
+import com.tarasantoniuk.finance.core.contract.enums.ContractType;
+
 /**
  * Types of bank receipt transactions
  */
 public enum ReceiptType {
     /**
-     * Payment received from customer for goods/services
+     * Payment received from a customer; settles the customer's sales invoices, the rest is an advance
      */
     CUSTOMER_PAYMENT,
 
@@ -45,10 +47,18 @@ public enum ReceiptType {
     OTHER_INCOME;
 
     /**
-     * Refunds from suppliers and contractors reduce their unused prepayments and are posted to
-     * counterparty settlements.
+     * The contract type of the counterparty settlements this receipt writes, or null when it writes none:
+     * customer payments settle CUSTOMER contracts, supplier refunds close prepayments under SUPPLIER ones.
      */
-    public boolean settlesSupplierDebt() {
-        return this == SUPPLIER_REFUND;
+    public ContractType settlementContractType() {
+        return switch (this) {
+            case CUSTOMER_PAYMENT -> ContractType.CUSTOMER;
+            case SUPPLIER_REFUND -> ContractType.SUPPLIER;
+            default -> null;
+        };
+    }
+
+    public boolean writesSettlements() {
+        return settlementContractType() != null;
     }
 }

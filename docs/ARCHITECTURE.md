@@ -138,7 +138,7 @@ BankPayment ── BankPaymentAllocation (purchase invoice, amount)
 **Banking Module (Transactions):**
 - `Bank` — Bank registry with SWIFT codes
 - `BankAccount` — Multi-currency accounts with holder types (ORGANIZATION/COUNTERPARTY). Only organization accounts carry events and snapshots; counterparty accounts are reference data on documents
-- `BankReceipt` — 8 receipt types (CUSTOMER_PAYMENT, LOAN_RECEIVED, INVESTMENT, SUPPLIER_REFUND, REFUND, INTEREST_INCOME, INTERNAL_TRANSFER, OTHER_INCOME)
+- `BankReceipt` — 8 receipt types; customer payments may list the sales invoices they settle (CUSTOMER_PAYMENT, LOAN_RECEIVED, INVESTMENT, SUPPLIER_REFUND, REFUND, INTEREST_INCOME, INTERNAL_TRANSFER, OTHER_INCOME)
 - `BankPayment` — 10 payment types (SUPPLIER_PAYMENT, SALARY, TAX_PAYMENT, LOAN_REPAYMENT, CONTRACTOR_PAYMENT, UTILITY_PAYMENT, RENT, REFUND, INTERNAL_TRANSFER, OTHER)
 - `BankAccountTransactionEvent` — One event per posting or reversal
 - `BankAccountBalanceSnapshot` — End-of-day balance and turnovers per account
@@ -282,7 +282,8 @@ BankAccountTransactionService.postDocument()
     ↓
 payments: BankAccountBalanceService.ensureBalanceNonNegativeFrom(date)
 payments of type SUPPLIER_PAYMENT / CONTRACTOR_PAYMENT: SettlementService.postPayment(...)
-receipts of type SUPPLIER_REFUND: SettlementService.postRefund(...)
+receipts of type CUSTOMER_PAYMENT: SettlementService.postPayment(...)
+payments of type CUSTOMER_REFUND, receipts of type SUPPLIER_REFUND: SettlementService.postRefund(...)
     ↓
 Document status = POSTED
 ```
@@ -367,6 +368,12 @@ BankPayment SUPPLIER_PAYMENT ──post──▶  SettlementService.postPayment:
 BankReceipt SUPPLIER_REFUND ──post──▶  SettlementService.postRefund:
                                        closes unused prepayments, oldest first;
                                        a refund above them is refused (409)
+
+BankReceipt CUSTOMER_PAYMENT ──post──▶  SettlementService.postPayment (CUSTOMER contract):
+    (optional allocations)              listed sales invoices, else oldest due date first;
+                                        remainder = the customer's advance
+BankPayment CUSTOMER_REFUND ──post──▶  SettlementService.postRefund (CUSTOMER contract):
+                                       returns unused advances, oldest first; above them 409
     ↓
 GET /api/settlements/payables   — balance and overdue amount per counterparty and currency
 GET /api/settlements/counterparties/{id}/open-items — unpaid invoices and prepayments
@@ -389,7 +396,9 @@ Reports read only the open items, so their cost does not grow with history. Ever
 
 **Supplier refunds.** A `SUPPLIER_REFUND` receipt returns money the organization paid in advance. It closes the supplier's unused prepayments, oldest first. Money a supplier sends without a prepayment (a discount or a return after the invoice was paid) needs a credit note to reduce the debt first. Credit notes do not exist yet, so such a refund is refused with 409 instead of opening a false "we owe" balance. Plain `REFUND` (insurer, tax office, bank) stays outside settlements.
 
-**Contracts.** Every document that writes settlements references a contract of its organization and counterparty. A contract is typed: `SUPPLIER` for purchases, supplier payments and refunds; `CUSTOMER` for sales. Allocation, prepayment offsets and refunds stay within one contract. `GET /api/settlements/balances` shows the counterparty's net balance, then each contract's balance, then its open documents. Documents entered before contracts were moved by migration V4 to a `SUPPLIER` contract "MAIN" per organization and counterparty.
+**Customer receipts.** A `CUSTOMER_PAYMENT` receipt settles the customer's sales invoices under a `CUSTOMER` contract: the invoices it lists, otherwise the oldest due date first. The remainder is the customer's advance, which the next sales invoice consumes. A `CUSTOMER_REFUND` payment returns unused advances, oldest first; a refund above them is refused with 409. Drafts of these types saved without a contract are refused on posting until one is chosen.
+
+**Contracts.** Every document that writes settlements references a contract of its organization and counterparty. A contract is typed: `SUPPLIER` for purchases, supplier payments and refunds; `CUSTOMER` for sales, customer payments and customer refunds. Allocation, prepayment offsets and refunds stay within one contract. `GET /api/settlements/balances` shows the counterparty's net balance, then each contract's balance, then its open documents. Documents entered before contracts were moved by migration V4 to a `SUPPLIER` contract "MAIN" per organization and counterparty.
 
 **Sales and receivables.** A sales invoice uses the same header, lines and VAT rules as a purchase invoice (shared `core.invoice`). Posting writes the customer's debt under a `CUSTOMER` contract. The contract type gives the direction (`SettlementDirection`): amounts are stored from the organization's side, so the customer's debt is negative and a customer advance positive. Allocation, advance offsets and refunds run the same code for both sides, in debt terms. `GET /api/settlements/receivables` shows what customers owe (positive), `/payables` what the organization owes suppliers; `/balances` nets both per counterparty.
 

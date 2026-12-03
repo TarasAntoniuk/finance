@@ -257,7 +257,7 @@ public class TestDataFactoryBanking {
     /**
      * Creates valid bank receipt with default amount (10000.00)
      * Status: DRAFT
-     * Type: CUSTOMER_PAYMENT
+     * Type: OTHER_INCOME (outside counterparty settlements)
      */
     public BankReceipt createBankReceipt(
             BankAccount organizationAccount,
@@ -278,7 +278,7 @@ public class TestDataFactoryBanking {
     /**
      * Creates bank receipt with custom amount
      * Status: DRAFT
-     * Type: CUSTOMER_PAYMENT
+     * Type: OTHER_INCOME (outside counterparty settlements)
      */
     public BankReceipt createBankReceipt(
             BankAccount organizationAccount,
@@ -300,7 +300,7 @@ public class TestDataFactoryBanking {
     /**
      * Creates bank receipt with counterparty account and custom amount
      * Status: DRAFT
-     * Type: CUSTOMER_PAYMENT
+     * Type: OTHER_INCOME (outside counterparty settlements)
      */
     public BankReceipt createBankReceipt(
             BankAccount organizationAccount,
@@ -312,7 +312,7 @@ public class TestDataFactoryBanking {
     ) {
         BankReceipt receipt = new BankReceipt();
         receipt.setTransactionDateTime(LocalDateTime.now());
-        receipt.setReceiptType(ReceiptType.CUSTOMER_PAYMENT);
+        receipt.setReceiptType(ReceiptType.OTHER_INCOME);
         receipt.setAmount(amount);
         receipt.setAccount(organizationAccount);
         receipt.setCounterparty(counterparty);

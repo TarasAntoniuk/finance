@@ -2,12 +2,15 @@ package com.tarasantoniuk.finance.banking.bankreceipt.dto;
 
 import com.tarasantoniuk.finance.banking.bankreceipt.enums.ReceiptType;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Base DTO containing common fields for bank receipt operations
@@ -91,7 +94,20 @@ public abstract class BaseBankReceiptDto {
     )
     private String bankReference;
 
+    @Schema(description = "Customer payments only: sales invoices this payment settles. "
+            + "Empty: unpaid invoices are settled oldest due date first; any remainder is the customer's advance.")
+    @Valid
+    private List<SalesInvoiceAllocationDto> allocations = new ArrayList<>();
+
     // Getters and Setters
+
+    public List<SalesInvoiceAllocationDto> getAllocations() {
+        return allocations;
+    }
+
+    public void setAllocations(List<SalesInvoiceAllocationDto> allocations) {
+        this.allocations = allocations == null ? new ArrayList<>() : allocations;
+    }
 
     public LocalDateTime getTransactionDateTime() {
         return transactionDateTime;

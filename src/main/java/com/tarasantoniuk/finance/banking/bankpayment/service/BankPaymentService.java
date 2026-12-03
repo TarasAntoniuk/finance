@@ -8,7 +8,10 @@ import com.tarasantoniuk.finance.settlement.model.PaymentAllocation;
 import com.tarasantoniuk.finance.settlement.model.DocumentRef;
 import com.tarasantoniuk.finance.common.exception.ValidationException;
 import com.tarasantoniuk.finance.banking.bankpayment.entity.BankPaymentAllocation;
+import com.tarasantoniuk.finance.banking.bankpayment.enums.PaymentType;
 import com.tarasantoniuk.finance.banking.bankpayment.dto.InvoiceAllocationDto;
+import com.tarasantoniuk.finance.banking.common.validation.InvoiceAllocationRules;
+import com.tarasantoniuk.finance.banking.common.validation.SettlementContractRule;
 import com.tarasantoniuk.finance.banking.bankaccount.entity.BankAccount;
 import com.tarasantoniuk.finance.banking.bankaccount.repository.BankAccountRepository;
 import com.tarasantoniuk.finance.banking.bankaccountbalance.service.BankAccountBalanceService;
@@ -24,7 +27,6 @@ import com.tarasantoniuk.finance.common.dto.PageMetadata;
 import com.tarasantoniuk.finance.common.dto.PageResponse;
 import com.tarasantoniuk.finance.common.exception.ResourceAlreadyExistsException;
 import com.tarasantoniuk.finance.common.exception.ResourceNotFoundException;
-import com.tarasantoniuk.finance.core.contract.enums.ContractType;
 import com.tarasantoniuk.finance.core.contract.service.ContractService;
 import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
 import com.tarasantoniuk.finance.core.counterparty.repository.CounterpartyRepository;
@@ -239,6 +241,8 @@ public class BankPaymentService {
             );
         }
 
+        SettlementContractRule.requireContract(payment.getPaymentType().settlementContractType(), payment.getContract());
+
         // Lock the account so concurrent payments cannot both pass the balance check
         bankAccountRepository.findByIdForUpdate(payment.getAccount().getId());
 
@@ -257,7 +261,10 @@ public class BankPaymentService {
         // The balance may not be negative on any date; a failure rolls the posting back
         balanceService.ensureBalanceNonNegativeFrom(payment.getAccount().getId(), payment.getTransactionDateTime());
 
-        if (payment.getPaymentType().settlesSupplierDebt()) {
+        if (payment.getPaymentType() == PaymentType.CUSTOMER_REFUND) {
+            settlementService.postRefund(settlementKey(payment), settlementRef(payment),
+                    payment.getTransactionDateTime(), payment.getAmount());
+        } else if (payment.getPaymentType().writesSettlements()) {
             settlementService.postPayment(settlementKey(payment), settlementRef(payment),
                     payment.getTransactionDateTime(), payment.getAmount(), settlementAllocations(payment));
         }
@@ -302,27 +309,19 @@ public class BankPaymentService {
     // ========== PRIVATE HELPER METHODS ==========
 
     /**
-     * Explicit invoice allocations are allowed only on supplier and contractor payments, must not
-     * repeat an invoice and must not exceed the payment. Whether each invoice is open is checked by
-     * settlements when the payment is posted.
+     * Explicit invoice allocations are allowed only on supplier and contractor payments.
      */
     private List<BankPaymentAllocation> toAllocations(BankPaymentRequestDto requestDto) {
         List<InvoiceAllocationDto> requested = requestDto.getAllocations();
         if (requested.isEmpty()) {
             return List.of();
         }
-        if (!requestDto.getPaymentType().settlesSupplierDebt()) {
+        if (!requestDto.getPaymentType().allowsInvoiceAllocations()) {
             throw new ValidationException("Invoice allocations are only allowed on supplier and contractor payments, not "
                     + requestDto.getPaymentType());
         }
-        long distinctInvoices = requested.stream().map(InvoiceAllocationDto::purchaseInvoiceId).distinct().count();
-        if (distinctInvoices != requested.size()) {
-            throw new ValidationException("Each purchase invoice may be allocated only once per payment");
-        }
-        BigDecimal allocated = requested.stream().map(InvoiceAllocationDto::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
-        if (allocated.compareTo(requestDto.getAmount()) > 0) {
-            throw new ValidationException("Allocations " + allocated + " exceed the payment amount " + requestDto.getAmount());
-        }
+        InvoiceAllocationRules.validate(requested, InvoiceAllocationDto::purchaseInvoiceId, InvoiceAllocationDto::amount,
+                requestDto.getAmount(), "purchase invoice", "payment");
         return requested.stream()
                 .map(allocation -> new BankPaymentAllocation(allocation.purchaseInvoiceId(), allocation.amount()))
                 .toList();
@@ -408,9 +407,10 @@ public class BankPaymentService {
                 ));
         payment.setOrganization(organization);
 
-        payment.setContract(contractService.resolveForSettlement(requestDto.getPaymentType().settlesSupplierDebt(),
+        PaymentType type = requestDto.getPaymentType();
+        payment.setContract(contractService.resolveForSettlement(type.writesSettlements(),
                 requestDto.getContractId(), organization.getId(), requestDto.getCounterpartyId(),
-                ContractType.SUPPLIER, requestDto.getCurrencyId()));
+                type.settlementContractType(), requestDto.getCurrencyId()));
     }
 
     private <T> PageResponse<T> buildPageResponse(Page<?> page, List<T> content) {
