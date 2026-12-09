@@ -7,10 +7,18 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.math.BigDecimal;
+import java.util.Collection;
+import java.util.Set;
 
 public interface InventoryReservationRepository extends JpaRepository<InventoryReservation, Long> {
 
     boolean existsBySourceDocumentTypeAndSourceDocumentId(String type, Long id);
+
+    @Query("""
+            SELECT DISTINCT r.sourceDocumentId FROM InventoryReservation r
+            WHERE r.sourceDocumentType = :type AND r.sourceDocumentId IN :ids
+            """)
+    Set<Long> findReservedDocumentIds(@Param("type") String type, @Param("ids") Collection<Long> ids);
 
     @Modifying(flushAutomatically = true, clearAutomatically = false)
     @Query("DELETE FROM InventoryReservation r WHERE r.sourceDocumentType = :type AND r.sourceDocumentId = :id")

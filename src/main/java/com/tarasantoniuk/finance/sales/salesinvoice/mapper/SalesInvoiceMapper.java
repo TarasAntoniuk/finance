@@ -41,7 +41,7 @@ public class SalesInvoiceMapper {
                 invoice.getLines().stream().map(this::toLineResponse).toList());
     }
 
-    public SalesInvoiceSummary toSummary(SalesInvoice invoice) {
+    public SalesInvoiceSummary toSummary(SalesInvoice invoice, boolean reserved) {
         return new SalesInvoiceSummary(
                 invoice.getId(),
                 invoice.getOrganization().getId(),
@@ -54,7 +54,9 @@ public class SalesInvoiceMapper {
                 invoice.getDueDate(),
                 invoice.getCurrency().getCode(),
                 invoice.getStatus(),
-                invoice.getTotalGross());
+                invoice.getTotalGross(),
+                invoice.getWarehouse() != null ? invoice.getWarehouse().getId() : null,
+                reserved);
     }
 
     private SalesInvoiceLineResponse toLineResponse(SalesInvoiceLine line) {

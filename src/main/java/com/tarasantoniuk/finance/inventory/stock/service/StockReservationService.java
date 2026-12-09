@@ -16,8 +16,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Reservations of draft documents: goods of an item in a warehouse held for the document, not tied to
@@ -66,6 +68,17 @@ public class StockReservationService {
     @Transactional(readOnly = true)
     public boolean isReserved(StockDocumentRef document) {
         return reservationRepository.existsBySourceDocumentTypeAndSourceDocumentId(document.type(), document.id());
+    }
+
+    /**
+     * Which of the given documents of one type hold reservations, in one query for a whole page.
+     */
+    @Transactional(readOnly = true)
+    public Set<Long> findReserved(String documentType, Collection<Long> documentIds) {
+        if (documentIds.isEmpty()) {
+            return Set.of();
+        }
+        return reservationRepository.findReservedDocumentIds(documentType, documentIds);
     }
 
     private static Map<Long, BigDecimal> quantitiesByItem(StockReservation reservation) {
