@@ -69,6 +69,8 @@ public class TestDataCleanerCore {
         jdbcClient.sql("DELETE FROM inventory_reservations").update();
         jdbcClient.sql("DELETE FROM inventory_movements").update();
         jdbcClient.sql("DELETE FROM inventory_lot_balances").update();
+        jdbcClient.sql("DELETE FROM stock_transfer_lines").update();
+        jdbcClient.sql("DELETE FROM stock_transfers").update();
         jdbcClient.sql("DELETE FROM inventory_lots").update();
         purchaseInvoiceRepository.deleteAll();
         purchaseInvoiceRepository.flush();

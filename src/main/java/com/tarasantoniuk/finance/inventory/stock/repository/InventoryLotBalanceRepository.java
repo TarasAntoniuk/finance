@@ -21,12 +21,12 @@ public interface InventoryLotBalanceRepository extends JpaRepository<InventoryLo
     BigDecimal sumOnHand(@Param("warehouseId") Long warehouseId, @Param("itemId") Long itemId);
 
     /**
-     * Lots of an item in a warehouse received on or before a moment, oldest first: the FIFO order.
+     * Lots of an item that were in a warehouse on or before a moment, oldest lot first: the FIFO order.
      */
     @Query("""
             SELECT b FROM InventoryLotBalance b
             JOIN FETCH b.lot
-            WHERE b.warehouse.id = :warehouseId AND b.item.id = :itemId AND b.lotDateTime <= :dateTime
+            WHERE b.warehouse.id = :warehouseId AND b.item.id = :itemId AND b.availableFrom <= :dateTime
             ORDER BY b.lotDateTime, b.lot.id
             """)
     List<InventoryLotBalance> findOldestFirst(@Param("warehouseId") Long warehouseId,

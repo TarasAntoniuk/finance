@@ -14,6 +14,8 @@ import com.tarasantoniuk.finance.inventory.stock.exception.StockConflictExceptio
 import com.tarasantoniuk.finance.inventory.stock.model.StockDocumentRef;
 import com.tarasantoniuk.finance.inventory.stock.model.StockIssue;
 import com.tarasantoniuk.finance.inventory.stock.model.StockIssueLine;
+import com.tarasantoniuk.finance.inventory.stock.model.StockMove;
+import com.tarasantoniuk.finance.inventory.stock.model.StockMoveLine;
 import com.tarasantoniuk.finance.inventory.stock.model.StockReceipt;
 import com.tarasantoniuk.finance.inventory.stock.model.StockReceiptLine;
 import com.tarasantoniuk.finance.inventory.stock.repository.InventoryLotBalanceRepository;
@@ -28,16 +30,20 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 /**
- * Writes stock. Called by the services of documents that bring goods in or take them out. Goods leave
- * FIFO. Every write
+ * Writes stock. Called by the services of documents that bring goods in, take them out or move them
+ * between warehouses. Goods leave FIFO unless a transfer names the lot. Every write
  * locks the warehouse row first, so stock changes in one warehouse are serialised. Movements are
  * append-only; reversal writes storno rows. Lot balances are kept in step in the same transaction.
  */
@@ -122,6 +128,35 @@ public class StockService {
     }
 
     /**
+     * Moves goods between two warehouses of the organization: each lot taken from the source arrives in the
+     * target as the same lot, at the cost it carried. A line that names a lot takes from it; the others take
+     * the oldest lots first. Lines with a lot go first, so FIFO lines cannot use up a lot a line asked for.
+     * Goods reserved in the source cannot be moved.
+     *
+     * @return the cost moved by each line, in the order of the lines
+     */
+    public List<BigDecimal> transfer(StockMove move) {
+        if (move.lines().isEmpty()) {
+            throw new ValidationException("A stock transfer needs at least one line");
+        }
+        if (move.sourceWarehouseId().equals(move.targetWarehouseId())) {
+            throw new ValidationException("A stock transfer needs two different warehouses");
+        }
+        move.lines().forEach(line -> requirePositive(line.quantity(), "Transferred quantity"));
+        Stream.of(move.sourceWarehouseId(), move.targetWarehouseId())
+                .sorted()
+                .forEach(warehouseRepository::lockForStockWrite);
+        ensureFreeToMove(move);
+
+        BigDecimal[] costs = new BigDecimal[move.lines().size()];
+        for (int index : linesWithLotFirst(move.lines())) {
+            StockMoveLine line = move.lines().get(index);
+            costs[index] = line.lotId() != null ? moveFromLot(move, line) : moveOldestFirst(move, line);
+        }
+        return Arrays.asList(costs);
+    }
+
+    /**
      * Storno of everything the document wrote. Refused while other documents have taken goods from the
      * lots it brought in.
      */
@@ -136,6 +171,7 @@ public class StockService {
                 .sorted()
                 .forEach(warehouseRepository::lockForStockWrite);
         ensureLotsUnused(document);
+        ensureReceivedGoodsStillThere(movements);
 
         Set<Long> alreadyReversed = movements.stream()
                 .map(InventoryMovement::getStornoOfId)
@@ -169,6 +205,85 @@ public class StockService {
             lineCost = lineCost.add(cost);
         }
         return lineCost;
+    }
+
+    private static int[] linesWithLotFirst(List<StockMoveLine> lines) {
+        return IntStream.range(0, lines.size())
+                .boxed()
+                .sorted(Comparator.comparing(index -> lines.get(index).lotId() == null))
+                .mapToInt(Integer::intValue)
+                .toArray();
+    }
+
+    private BigDecimal moveFromLot(StockMove move, StockMoveLine line) {
+        InventoryLotBalance balance = lotBalanceRepository
+                .findByWarehouseIdAndLotId(move.sourceWarehouseId(), line.lotId())
+                .filter(found -> found.getItem().getId().equals(line.itemId()))
+                .orElseThrow(() -> new InsufficientStockException("Item " + itemCode(line.itemId()) + ": lot #"
+                        + line.lotId() + " has nothing of it in the source warehouse"));
+        if (balance.getAvailableFrom().isAfter(move.dateTime())) {
+            throw new InsufficientStockException("Lot \"" + balance.getLot().getLabel() + "\" arrived in the "
+                    + "source warehouse on " + balance.getAvailableFrom() + ", after the transfer date "
+                    + move.dateTime());
+        }
+        if (line.quantity().compareTo(balance.getQuantity()) > 0) {
+            throw new InsufficientStockException("Lot \"" + balance.getLot().getLabel() + "\": "
+                    + plain(line.quantity()) + " to transfer, but only " + plain(balance.getQuantity())
+                    + " is left in the source warehouse");
+        }
+        return moveOut(move, balance, line.quantity());
+    }
+
+    private BigDecimal moveOldestFirst(StockMove move, StockMoveLine line) {
+        List<InventoryLotBalance> lots = lotBalanceRepository.findOldestFirst(move.sourceWarehouseId(),
+                line.itemId(), move.dateTime());
+        BigDecimal available = lots.stream()
+                .map(InventoryLotBalance::getQuantity)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (available.compareTo(line.quantity()) < 0) {
+            throw new InsufficientStockException("Item " + itemCode(line.itemId()) + ": "
+                    + plain(line.quantity()) + " to transfer, but only " + plain(available)
+                    + " was in the source warehouse on " + move.dateTime() + " and is still left");
+        }
+        BigDecimal remaining = line.quantity();
+        BigDecimal lineCost = BigDecimal.ZERO;
+        for (InventoryLotBalance lot : lots) {
+            if (remaining.signum() == 0) {
+                break;
+            }
+            BigDecimal quantity = remaining.min(lot.getQuantity());
+            lineCost = lineCost.add(moveOut(move, lot, quantity));
+            remaining = remaining.subtract(quantity);
+        }
+        return lineCost;
+    }
+
+    private BigDecimal moveOut(StockMove move, InventoryLotBalance balance, BigDecimal quantity) {
+        BigDecimal cost = costOfTake(balance, quantity);
+        InventoryLot lot = balance.getLot();
+        write(new MovementDraft(move.organizationId(), move.sourceWarehouseId(), lot, move.dateTime(),
+                MovementDirection.ISSUE, quantity.negate(), cost.negate(), move.document(), move.label(), null));
+        write(new MovementDraft(move.organizationId(), move.targetWarehouseId(), lot, move.dateTime(),
+                MovementDirection.RECEIPT, quantity, cost, move.document(), move.label(), null));
+        return cost;
+    }
+
+    /**
+     * A transfer holds no reservations, so it may move only what nobody reserved in the source.
+     */
+    private void ensureFreeToMove(StockMove move) {
+        Map<Long, BigDecimal> byItem = new LinkedHashMap<>();
+        move.lines().forEach(line -> byItem.merge(line.itemId(), line.quantity(), BigDecimal::add));
+        byItem.forEach((itemId, quantity) -> {
+            BigDecimal onHand = lotBalanceRepository.sumOnHand(move.sourceWarehouseId(), itemId);
+            BigDecimal reserved = reservationRepository.sumReserved(move.sourceWarehouseId(), itemId);
+            BigDecimal free = onHand.subtract(reserved);
+            if (quantity.compareTo(free) > 0) {
+                throw new InsufficientStockException("Item " + itemCode(itemId) + ": " + plain(quantity)
+                        + " to transfer, but only " + plain(free.max(BigDecimal.ZERO)) + " is free in the source "
+                        + "warehouse; " + plain(reserved) + " is reserved by draft documents");
+            }
+        });
     }
 
     private static BigDecimal costOfTake(InventoryLotBalance lot, BigDecimal quantity) {
@@ -242,6 +357,39 @@ public class StockService {
     }
 
     /**
+     * Reversing takes back the goods the document brought into a warehouse, so they must still be there:
+     * a transfer cannot be reversed once the target warehouse sold or moved them on.
+     */
+    private void ensureReceivedGoodsStillThere(List<InventoryMovement> movements) {
+        Set<Long> reversed = movements.stream()
+                .map(InventoryMovement::getStornoOfId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<WarehouseLot, BigDecimal> received = new LinkedHashMap<>();
+        Map<WarehouseLot, InventoryMovement> examples = new LinkedHashMap<>();
+        movements.stream()
+                .filter(movement -> movement.getStornoOfId() == null && !reversed.contains(movement.getId()))
+                .filter(movement -> movement.getQuantity().signum() > 0)
+                .forEach(movement -> {
+                    WarehouseLot key = new WarehouseLot(movement.getWarehouse().getId(), movement.getLot().getId());
+                    received.merge(key, movement.getQuantity(), BigDecimal::add);
+                    examples.putIfAbsent(key, movement);
+                });
+        received.forEach((key, quantity) -> {
+            BigDecimal left = lotBalanceRepository.findByWarehouseIdAndLotId(key.warehouseId(), key.lotId())
+                    .map(InventoryLotBalance::getQuantity)
+                    .orElse(BigDecimal.ZERO);
+            if (left.compareTo(quantity) < 0) {
+                InventoryMovement example = examples.get(key);
+                throw new StockConflictException("Lot \"" + example.getLot().getLabel() + "\" in warehouse "
+                        + example.getWarehouse().getCode() + ": " + plain(quantity.subtract(left))
+                        + " of the goods this document brought in were already taken by other documents; "
+                        + "reverse those documents first");
+            }
+        });
+    }
+
+    /**
      * Reversing a receipt takes goods away; draft documents must still find what they reserved.
      */
     private void ensureReservationsCovered(List<InventoryMovement> movements) {
@@ -310,6 +458,9 @@ public class StockService {
             lotBalanceRepository.delete(balance);
             return;
         }
+        if (isArrival(draft) && draft.dateTime().isAfter(balance.getAvailableFrom())) {
+            balance.setAvailableFrom(draft.dateTime());
+        }
         balance.setQuantity(quantity);
         balance.setCost(cost);
         lotBalanceRepository.save(balance);
@@ -322,7 +473,16 @@ public class StockService {
         balance.setItem(draft.lot().getItem());
         balance.setLot(draft.lot());
         balance.setLotDateTime(draft.lot().getDocumentDateTime());
+        balance.setAvailableFrom(isArrival(draft)
+                ? draft.dateTime()
+                : movementRepository.findLastArrival(draft.warehouseId(), draft.lot().getId())
+                        .orElse(draft.lot().getDocumentDateTime()));
         return balance;
+    }
+
+    /** Goods arriving, as opposed to a storno row giving issued goods back. */
+    private static boolean isArrival(MovementDraft draft) {
+        return draft.direction() == MovementDirection.RECEIPT && draft.stornoOfId() == null;
     }
 
     private static void requirePositive(BigDecimal value, String what) {
@@ -332,6 +492,9 @@ public class StockService {
     }
 
     private record WarehouseItem(Long warehouseId, Long itemId) {
+    }
+
+    private record WarehouseLot(Long warehouseId, Long lotId) {
     }
 
     private record MovementDraft(Long organizationId,

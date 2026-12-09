@@ -13,6 +13,8 @@ import com.tarasantoniuk.finance.inventory.stock.entity.InventoryLotBalance;
 import com.tarasantoniuk.finance.inventory.stock.model.StockDocumentRef;
 import com.tarasantoniuk.finance.inventory.stock.model.StockIssue;
 import com.tarasantoniuk.finance.inventory.stock.model.StockIssueLine;
+import com.tarasantoniuk.finance.inventory.stock.model.StockMove;
+import com.tarasantoniuk.finance.inventory.stock.model.StockMoveLine;
 import com.tarasantoniuk.finance.inventory.stock.model.StockReceipt;
 import com.tarasantoniuk.finance.inventory.stock.model.StockReceiptLine;
 import com.tarasantoniuk.finance.inventory.stock.model.StockReservation;
@@ -167,12 +169,42 @@ class StockServiceIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void transfer_WithoutLines_ShouldBeRefused() {
+        assertThatThrownBy(() -> stockService.transfer(move(warehouse, List.of())))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("at least one line");
+    }
+
+    @Test
+    void transfer_WithinOneWarehouse_ShouldBeRefused() {
+        assertThatThrownBy(() -> stockService.transfer(move(warehouse,
+                List.of(new StockMoveLine(goods.getId(), null, BigDecimal.ONE)))))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("two different warehouses");
+    }
+
+    @Test
+    void transfer_WithZeroQuantity_ShouldBeRefused() {
+        Warehouse other = factoryInventory.createWarehouse(organization, "NORTH");
+
+        assertThatThrownBy(() -> stockService.transfer(move(other,
+                List.of(new StockMoveLine(goods.getId(), null, BigDecimal.ZERO)))))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("quantity must be positive");
+    }
+
+        @Test
     void findReserved_WithoutDocuments_ShouldNotQuery() {
         assertThat(reservationService.findReserved("TestDraft", List.of())).isEmpty();
     }
 
     private StockReservation reservation(List<StockIssueLine> lines) {
         return new StockReservation(organization.getId(), warehouse.getId(), new StockDocumentRef("TestDraft", 1L), lines);
+    }
+
+    private StockMove move(Warehouse target, List<StockMoveLine> lines) {
+        return new StockMove(organization.getId(), warehouse.getId(), target.getId(),
+                new StockDocumentRef("TestTransfer", 1L), RECEIVED_AT.plusDays(1), "Test transfer", lines);
     }
 
     private StockIssue issue(List<StockIssueLine> lines) {
