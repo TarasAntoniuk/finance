@@ -56,6 +56,10 @@ public class InventoryLotBalance {
     @Column(name = "lot_date_time", nullable = false)
     private LocalDateTime lotDateTime;
 
+    /** When goods of the lot last arrived in this warehouse; issues dated earlier cannot take them. */
+    @Column(name = "available_from", nullable = false)
+    private LocalDateTime availableFrom;
+
     @Column(nullable = false, precision = 19, scale = 4)
     private BigDecimal quantity = BigDecimal.ZERO;
 
@@ -104,6 +108,14 @@ public class InventoryLotBalance {
 
     public void setLotDateTime(LocalDateTime lotDateTime) {
         this.lotDateTime = lotDateTime;
+    }
+
+    public LocalDateTime getAvailableFrom() {
+        return availableFrom;
+    }
+
+    public void setAvailableFrom(LocalDateTime availableFrom) {
+        this.availableFrom = availableFrom;
     }
 
     public BigDecimal getQuantity() {
