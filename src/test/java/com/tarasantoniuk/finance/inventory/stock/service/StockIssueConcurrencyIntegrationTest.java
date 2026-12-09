@@ -59,7 +59,7 @@ class StockIssueConcurrencyIntegrationTest extends BaseIntegrationTest {
         warehouse = factoryInventory.createWarehouse(organization, "MAIN");
         goods = factoryInventory.createGoods("LAMP");
         stockService.receive(new StockReceipt(organization.getId(), warehouse.getId(),
-                new StockDocumentRef("TestReceipt", 1L), RECEIVED_AT, uah.getId(), "Test receipt",
+                new StockDocumentRef("TestReceipt", 1L), RECEIVED_AT, uah.getId(), "Test receipt", null,
                 List.of(new StockReceiptLine(goods.getId(), BigDecimal.ONE, new BigDecimal("40.00")))));
     }
 
@@ -79,7 +79,7 @@ class StockIssueConcurrencyIntegrationTest extends BaseIntegrationTest {
 
     private void issue(long documentId) {
         stockService.issue(new StockIssue(organization.getId(), warehouse.getId(),
-                new StockDocumentRef("TestIssue", documentId), RECEIVED_AT.plusDays(1),
+                new StockDocumentRef("TestIssue", documentId), RECEIVED_AT.plusDays(1), "Test issue",
                 List.of(new StockIssueLine(goods.getId(), BigDecimal.ONE))));
     }
 }

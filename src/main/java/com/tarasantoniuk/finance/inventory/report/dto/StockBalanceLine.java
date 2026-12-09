@@ -9,5 +9,7 @@ public record StockBalanceLine(StockWarehouse warehouse,
                                StockItem item,
                                StockLot lot,
                                BigDecimal quantity,
-                               BigDecimal cost) {
+                               BigDecimal cost,
+                               @Schema(description = "Cost / quantity, 4 decimals; null when nothing is left or the report does not group by item")
+                               BigDecimal unitCost) {
 }

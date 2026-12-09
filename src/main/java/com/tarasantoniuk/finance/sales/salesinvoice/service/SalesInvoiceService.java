@@ -233,6 +233,7 @@ public class SalesInvoiceService {
                 requireWarehouseId(invoice),
                 stockRef(invoice),
                 invoice.getTransactionDateTime(),
+                "Sales invoice " + invoice.getNumber() + ", " + invoice.getCustomer().getName(),
                 stockLines(goodsLines)));
         for (int index = 0; index < goodsLines.size(); index++) {
             goodsLines.get(index).setCostOfGoods(costs.get(index));

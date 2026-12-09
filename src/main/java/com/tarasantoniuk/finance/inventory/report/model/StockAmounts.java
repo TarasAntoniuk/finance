@@ -15,11 +15,6 @@ public record StockAmounts(BigDecimal openingQuantity,
     public static final StockAmounts ZERO = new StockAmounts(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
             BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
 
-    public static StockAmounts of(StockTotalsRow row) {
-        return new StockAmounts(row.openingQuantity(), row.openingCost(), row.receiptQuantity(), row.receiptCost(),
-                row.issueQuantity(), row.issueCost());
-    }
-
     public StockAmounts add(StockAmounts other) {
         return new StockAmounts(
                 openingQuantity.add(other.openingQuantity),

@@ -49,8 +49,6 @@ import java.util.List;
 @Transactional
 public class PurchaseInvoiceService {
 
-    private static final int LOT_LABEL_MAX_LENGTH = 255;
-
     private final PurchaseInvoiceRepository invoiceRepository;
     private final CounterpartyRepository counterpartyRepository;
     private final CurrencyRepository currencyRepository;
@@ -200,14 +198,14 @@ public class PurchaseInvoiceService {
                 invoice.getTransactionDateTime(),
                 invoice.getCurrency().getId(),
                 lotLabel(invoice),
+                invoice.getSupplier().getId(),
                 goodsLines.stream()
                         .map(line -> new StockReceiptLine(line.getItem().getId(), line.getQuantity(), line.getLineNet()))
                         .toList()));
     }
 
     private static String lotLabel(PurchaseInvoice invoice) {
-        String label = "Purchase invoice " + invoice.getSupplierInvoiceNumber() + ", " + invoice.getSupplier().getName();
-        return label.length() <= LOT_LABEL_MAX_LENGTH ? label : label.substring(0, LOT_LABEL_MAX_LENGTH);
+        return "Purchase invoice " + invoice.getSupplierInvoiceNumber() + ", " + invoice.getSupplier().getName();
     }
 
     private Counterparty findSupplier(Long supplierId) {

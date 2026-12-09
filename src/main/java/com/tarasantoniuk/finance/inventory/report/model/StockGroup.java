@@ -20,14 +20,11 @@ public record StockGroup(StockWarehouse warehouse, StockItem item, StockLot lot)
             .thenComparing(StockGroup::lotReceivedAt, Comparator.nullsFirst(Comparator.naturalOrder()))
             .thenComparing(StockGroup::lotId, Comparator.nullsFirst(Comparator.naturalOrder()));
 
-    public static StockGroup of(StockTotalsRow row, Set<StockDimension> dimensions) {
+    public static StockGroup of(StockLotRef ref, Set<StockDimension> dimensions) {
         return new StockGroup(
-                dimensions.contains(StockDimension.WAREHOUSE)
-                        ? new StockWarehouse(row.warehouseId(), row.warehouseCode(), row.warehouseName()) : null,
-                dimensions.contains(StockDimension.ITEM)
-                        ? new StockItem(row.itemId(), row.itemCode(), row.itemName(), row.unitCode()) : null,
-                dimensions.contains(StockDimension.LOT)
-                        ? new StockLot(row.lotId(), row.lotLabel(), row.lotDateTime()) : null);
+                dimensions.contains(StockDimension.WAREHOUSE) ? ref.warehouse() : null,
+                dimensions.contains(StockDimension.ITEM) ? ref.item() : null,
+                dimensions.contains(StockDimension.LOT) ? ref.lot() : null);
     }
 
     private String warehouseCode() {

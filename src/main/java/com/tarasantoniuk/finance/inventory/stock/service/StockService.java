@@ -1,6 +1,7 @@
 package com.tarasantoniuk.finance.inventory.stock.service;
 
 import com.tarasantoniuk.finance.common.exception.ValidationException;
+import com.tarasantoniuk.finance.core.counterparty.repository.CounterpartyRepository;
 import com.tarasantoniuk.finance.core.item.entity.Item;
 import com.tarasantoniuk.finance.core.item.repository.ItemRepository;
 import com.tarasantoniuk.finance.core.organization.repository.OrganizationRepository;
@@ -54,6 +55,7 @@ public class StockService {
     private final OrganizationRepository organizationRepository;
     private final InventoryValuationPolicy valuationPolicy;
     private final InventoryReservationRepository reservationRepository;
+    private final CounterpartyRepository counterpartyRepository;
 
     public StockService(InventoryMovementRepository movementRepository,
                         InventoryLotRepository lotRepository,
@@ -62,7 +64,8 @@ public class StockService {
                         ItemRepository itemRepository,
                         OrganizationRepository organizationRepository,
                         InventoryValuationPolicy valuationPolicy,
-                        InventoryReservationRepository reservationRepository) {
+                        InventoryReservationRepository reservationRepository,
+                        CounterpartyRepository counterpartyRepository) {
         this.movementRepository = movementRepository;
         this.lotRepository = lotRepository;
         this.lotBalanceRepository = lotBalanceRepository;
@@ -71,6 +74,7 @@ public class StockService {
         this.organizationRepository = organizationRepository;
         this.valuationPolicy = valuationPolicy;
         this.reservationRepository = reservationRepository;
+        this.counterpartyRepository = counterpartyRepository;
     }
 
     /**
@@ -89,7 +93,7 @@ public class StockService {
             InventoryLot lot = upsertLot(receipt, line.itemId());
             write(new MovementDraft(receipt.organizationId(), receipt.warehouseId(), lot,
                     receipt.dateTime(), MovementDirection.RECEIPT, line.quantity(), line.cost(),
-                    receipt.document(), null));
+                    receipt.document(), receipt.label(), null));
         }
     }
 
@@ -159,7 +163,8 @@ public class StockService {
             BigDecimal quantity = remaining.min(lot.getQuantity());
             BigDecimal cost = costOfTake(lot, quantity);
             write(new MovementDraft(issue.organizationId(), issue.warehouseId(), lot.getLot(), issue.dateTime(),
-                    MovementDirection.ISSUE, quantity.negate(), cost.negate(), issue.document(), null));
+                    MovementDirection.ISSUE, quantity.negate(), cost.negate(), issue.document(), issue.label(),
+                    null));
             remaining = remaining.subtract(quantity);
             lineCost = lineCost.add(cost);
         }
@@ -221,6 +226,9 @@ public class StockService {
         lot.setDocumentId(document.id());
         lot.setDocumentDateTime(receipt.dateTime());
         lot.setLabel(receipt.label());
+        lot.setCounterparty(receipt.counterpartyId() != null
+                ? counterpartyRepository.getReferenceById(receipt.counterpartyId())
+                : null);
         return lotRepository.save(lot);
     }
 
@@ -267,7 +275,7 @@ public class StockService {
                 original.getLot(), original.getMovementDateTime(), original.getDirection(),
                 original.getQuantity().negate(), original.getCost().negate(),
                 new StockDocumentRef(original.getSourceDocumentType(), original.getSourceDocumentId()),
-                original.getId()));
+                original.getDocumentLabel(), original.getId()));
     }
 
     private void write(MovementDraft draft) {
@@ -282,6 +290,7 @@ public class StockService {
         movement.setCost(draft.cost());
         movement.setSourceDocumentType(draft.source().type());
         movement.setSourceDocumentId(draft.source().id());
+        movement.setDocumentLabel(draft.documentLabel());
         movement.setStornoOfId(draft.stornoOfId());
         movementRepository.save(movement);
 
@@ -335,6 +344,7 @@ public class StockService {
                                  BigDecimal quantity,
                                  BigDecimal cost,
                                  StockDocumentRef source,
+                                 String documentLabel,
                                  Long stornoOfId) {
     }
 }

@@ -76,6 +76,9 @@ public class InventoryMovement {
     @Column(name = "source_document_id", nullable = false)
     private Long sourceDocumentId;
 
+    @Column(name = "document_label", nullable = false)
+    private String documentLabel;
+
     @Column(name = "storno_of_id")
     private Long stornoOfId;
 
@@ -169,6 +172,14 @@ public class InventoryMovement {
 
     public void setSourceDocumentId(Long sourceDocumentId) {
         this.sourceDocumentId = sourceDocumentId;
+    }
+
+    public String getDocumentLabel() {
+        return documentLabel;
+    }
+
+    public void setDocumentLabel(String documentLabel) {
+        this.documentLabel = documentLabel;
     }
 
     public Long getStornoOfId() {

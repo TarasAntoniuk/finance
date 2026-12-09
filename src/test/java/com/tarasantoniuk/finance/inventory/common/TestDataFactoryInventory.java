@@ -49,11 +49,15 @@ public class TestDataFactoryInventory {
      * A GOODS item counted in pieces, standard VAT.
      */
     public Item createGoods(String code) {
-        return createItem(code, ItemType.GOODS);
+        return createItem(code, ItemType.GOODS, PIECE);
+    }
+
+    public Item createGoods(String code, String unitCode) {
+        return createItem(code, ItemType.GOODS, unitCode);
     }
 
     public Item createService(String code) {
-        return createItem(code, ItemType.SERVICE);
+        return createItem(code, ItemType.SERVICE, PIECE);
     }
 
     /**
@@ -68,12 +72,12 @@ public class TestDataFactoryInventory {
         return accountingPolicyRepository.save(policy);
     }
 
-    private Item createItem(String code, ItemType type) {
+    private Item createItem(String code, ItemType type, String unitCode) {
         Item item = new Item();
         item.setCode(code);
         item.setName(code);
         item.setType(type);
-        item.setUnitCode(PIECE);
+        item.setUnitCode(unitCode);
         item.setVatCategory(VatCategory.S);
         item.setVatRate(new BigDecimal(STANDARD_VAT_RATE));
         return itemRepository.save(item);
