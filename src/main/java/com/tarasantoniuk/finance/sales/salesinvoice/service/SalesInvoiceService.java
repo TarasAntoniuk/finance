@@ -40,6 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Sales invoices: DRAFT documents are edited freely. The first posting assigns the number; posting opens
@@ -157,7 +158,11 @@ public class SalesInvoiceService {
         Long organizationScope = orgContext.isAdmin() ? null : orgContext.getActiveOrganizationId();
         Page<SalesInvoice> invoices = invoiceRepository.search(organizationScope, customerId, status,
                 PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "issueDate", "id")));
-        return PageResponse.of(invoices, invoices.map(mapper::toSummary).getContent());
+        Set<Long> reserved = reservationService.findReserved(SalesInvoice.DOCUMENT_TYPE,
+                invoices.map(SalesInvoice::getId).getContent());
+        return PageResponse.of(invoices, invoices
+                .map(invoice -> mapper.toSummary(invoice, reserved.contains(invoice.getId())))
+                .getContent());
     }
 
     public SalesInvoiceResponse post(Long id) {

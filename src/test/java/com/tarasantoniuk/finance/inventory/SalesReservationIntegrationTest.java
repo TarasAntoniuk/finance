@@ -157,6 +157,19 @@ class SalesReservationIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void list_ShouldMarkTheReservingDrafts() throws Exception {
+        long reservedDraft = reserved(sale(line(laptop, "1", "1500.00")));
+        long plainDraft = sale(line(laptop, "1", "1500.00"));
+
+        asUser(get(SALES))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[?(@.id == %d)].reserved".formatted(reservedDraft)).value(true))
+                .andExpect(jsonPath("$.content[?(@.id == %d)].reserved".formatted(plainDraft)).value(false))
+                .andExpect(jsonPath("$.content[?(@.id == %d)].warehouseId".formatted(plainDraft))
+                        .value(warehouse.getId().intValue()));
+    }
+
+    @Test
     void release_ShouldFreeTheGoods() throws Exception {
         long id = reserved(sale(line(laptop, "3", "1500.00")));
 
