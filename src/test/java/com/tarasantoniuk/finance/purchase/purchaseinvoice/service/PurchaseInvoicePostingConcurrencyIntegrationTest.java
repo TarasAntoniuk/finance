@@ -64,7 +64,7 @@ class PurchaseInvoicePostingConcurrencyIntegrationTest extends BaseIntegrationTe
                 contract.getId(), "INV-1",
                 LocalDate.now(), LocalDate.now().plusDays(30), null, currency.getId(), null, null, null,
                 List.of(new PurchaseInvoiceLineRequest(item.getId(), null, BigDecimal.ONE, null,
-                        new BigDecimal("100.00"), null, null)))).id();
+                        new BigDecimal("100.00"), null, null, null)))).id();
     }
 
     @AfterEach

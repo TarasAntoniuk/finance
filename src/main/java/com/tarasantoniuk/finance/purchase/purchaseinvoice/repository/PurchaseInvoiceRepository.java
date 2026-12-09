@@ -23,6 +23,7 @@ public interface PurchaseInvoiceRepository extends JpaRepository<PurchaseInvoice
             LEFT JOIN FETCH i.warehouse
             LEFT JOIN FETCH i.lines l
             LEFT JOIN FETCH l.item
+            LEFT JOIN FETCH l.purchaseOrderLine
             WHERE i.id = :id
             """)
     Optional<PurchaseInvoice> findByIdWithDetails(@Param("id") Long id);
