@@ -5,6 +5,7 @@ import com.tarasantoniuk.finance.security.jwt.JwtProperties;
 import com.tarasantoniuk.finance.security.user.entity.User;
 import com.tarasantoniuk.finance.security.user.enums.UserRole;
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtBuilder;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.BeforeEach;
@@ -161,6 +162,36 @@ class JwtServiceTest {
         assertEquals("1", claims.getSubject());
         assertNull(claims.get("email", String.class));
         assertNull(claims.get("role", String.class));
+    }
+
+    // ========== VALIDATE AND EXTRACT CLAIMS ==========
+
+    @Test
+    void validateAndExtractClaims_WhenValidToken_ShouldReturnClaims() {
+        String token = jwtService.generateAccessToken(user);
+
+        assertEquals("1", jwtService.validateAndExtractClaims(token).orElseThrow().getSubject());
+    }
+
+    @Test
+    void validateAndExtractClaims_WhenExpiredToken_ShouldReturnEmpty() {
+        String expiredToken = signed(Jwts.builder()
+                .issuer("finance-api")
+                .subject("1")
+                .expiration(new Date(System.currentTimeMillis() - 10000)));
+
+        assertTrue(jwtService.validateAndExtractClaims(expiredToken).isEmpty());
+    }
+
+    @Test
+    void validateAndExtractClaims_WhenTokenNeverExpires_ShouldReturnEmpty() {
+        String eternalToken = signed(Jwts.builder().issuer("finance-api").subject("1"));
+
+        assertTrue(jwtService.validateAndExtractClaims(eternalToken).isEmpty());
+    }
+
+    private static String signed(JwtBuilder builder) {
+        return builder.signWith(Keys.hmacShaKeyFor(VALID_SECRET.getBytes(StandardCharsets.UTF_8))).compact();
     }
 
     // ========== EXTRACT CLAIMS ==========

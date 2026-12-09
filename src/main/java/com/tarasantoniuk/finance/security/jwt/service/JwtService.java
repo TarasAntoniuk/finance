@@ -86,7 +86,8 @@ public class JwtService {
     public Optional<Claims> validateAndExtractClaims(String token) {
         try {
             Claims claims = extractClaims(token);
-            if (claims.getExpiration().before(new Date())) {
+            // The parser already refuses expired tokens; a token without an expiry must not live forever.
+            if (claims.getExpiration() == null) {
                 return Optional.empty();
             }
             return Optional.of(claims);
