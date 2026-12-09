@@ -288,9 +288,7 @@ public class SettlementService {
                 .orElseGet(() -> newOpenItem(key, document));
         BigDecimal openAmount = item.getOpenAmount().add(amount);
         if (openAmount.signum() == 0) {
-            if (item.getId() != null) {
-                openItemRepository.delete(item);
-            }
+            openItemRepository.delete(item);
             return;
         }
         item.setOpenAmount(openAmount);

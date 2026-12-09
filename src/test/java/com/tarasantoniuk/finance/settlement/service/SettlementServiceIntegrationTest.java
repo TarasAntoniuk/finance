@@ -252,6 +252,59 @@ class SettlementServiceIntegrationTest extends BaseIntegrationTest {
         }
 
         @Test
+        @DisplayName("A payment cannot be allocated to a prepayment, which owes nothing")
+        void allocationToPrepaymentIsRejected() {
+            payment(1, "200.00");
+
+            assertThatThrownBy(() -> payment(2, "100.00",
+                    new PaymentAllocation(ref(PAYMENT, 1), new BigDecimal("100.00"))))
+                    .isInstanceOf(SettlementAllocationException.class)
+                    .hasMessageContaining("has no unpaid amount");
+        }
+
+        @Test
+        void allocationToAnotherOrganizationsInvoiceIsRejected() {
+            Organization other = factoryCore.createOrganization("Other LLC", "UA200", factoryCore.createPoland());
+            Contract otherContract = factoryCore.createSupplierContract(other, supplier);
+            settlementService.postInvoice(new SettlementKey(other.getId(), supplier.getId(), otherContract.getId(),
+                    currency.getId()), ref(INVOICE, 9), LocalDateTime.now(), LocalDate.now(), new BigDecimal("300.00"));
+
+            assertThatThrownBy(() -> payment(1, "100.00",
+                    new PaymentAllocation(ref(INVOICE, 9), new BigDecimal("100.00"))))
+                    .isInstanceOf(SettlementAllocationException.class)
+                    .hasMessageContaining("another organization");
+        }
+
+        @Test
+        void allocationToInvoiceInAnotherCurrencyIsRejected() {
+            Currency euro = factoryCore.createEUR();
+            settlementService.postInvoice(new SettlementKey(organization.getId(), supplier.getId(), contract.getId(),
+                    euro.getId()), ref(INVOICE, 9), LocalDateTime.now(), LocalDate.now(), new BigDecimal("300.00"));
+
+            assertThatThrownBy(() -> payment(1, "100.00",
+                    new PaymentAllocation(ref(INVOICE, 9), new BigDecimal("100.00"))))
+                    .isInstanceOf(SettlementAllocationException.class)
+                    .hasMessageContaining("currency");
+        }
+
+        @Test
+        void refundWithoutAmountIsRejected() {
+            assertThatThrownBy(() -> settlementService.postRefund(key, ref(RECEIPT, 1), LocalDateTime.now(), null))
+                    .isInstanceOf(SettlementAllocationException.class)
+                    .hasMessageContaining("Refund amount must be positive");
+        }
+
+        @Test
+        void unknownContractIsRejected() {
+            SettlementKey unknown = new SettlementKey(organization.getId(), supplier.getId(), 999_999L, currency.getId());
+
+            assertThatThrownBy(() -> settlementService.postRefund(unknown, ref(RECEIPT, 1), LocalDateTime.now(),
+                    BigDecimal.TEN))
+                    .isInstanceOf(com.tarasantoniuk.finance.common.exception.ResourceNotFoundException.class)
+                    .hasMessageContaining("Contract");
+        }
+
+        @Test
         void allocationToUnknownInvoiceIsRejected() {
             assertThatThrownBy(() -> payment(1, "100.00",
                     new PaymentAllocation(ref(INVOICE, 404), new BigDecimal("100.00"))))
@@ -420,6 +473,20 @@ class SettlementServiceIntegrationTest extends BaseIntegrationTest {
             assertThat(openItems()).singleElement().satisfies(item -> {
                 assertThat(item.documentId()).isEqualTo(2L);
                 assertThat(item.openAmount()).isEqualByComparingTo("-200.00");
+            });
+        }
+
+        @Test
+        @DisplayName("A refund covered by the oldest prepayment leaves the later ones untouched")
+        void refundStopsAtCoveredPrepayments() {
+            payment(1, "300.00");
+            payment(2, "400.00");
+
+            refund(1, "300.00");
+
+            assertThat(openItems()).singleElement().satisfies(item -> {
+                assertThat(item.documentId()).isEqualTo(2L);
+                assertThat(item.openAmount()).isEqualByComparingTo("-400.00");
             });
         }
 

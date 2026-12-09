@@ -6,6 +6,7 @@ import com.tarasantoniuk.finance.core.common.TestDataCleanerCore;
 import com.tarasantoniuk.finance.core.common.TestDataFactoryCore;
 import com.tarasantoniuk.finance.core.contract.entity.Contract;
 import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
+import com.tarasantoniuk.finance.core.counterparty.repository.CounterpartyRepository;
 import com.tarasantoniuk.finance.core.country.entity.Country;
 import com.tarasantoniuk.finance.core.currency.entity.Currency;
 import com.tarasantoniuk.finance.core.item.entity.Item;
@@ -54,10 +55,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SalesInvoiceControllerIntegrationTest extends BaseIntegrationTest {
 
     private static final LocalDate ISSUE_DATE = LocalDate.of(2026, 11, 20);
+    private static final long UNKNOWN_ID = 999_999L;
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JwtService jwtService;
     @Autowired private ItemRepository itemRepository;
+    @Autowired private CounterpartyRepository counterpartyRepository;
     @Autowired private SettlementService settlementService;
     @Autowired private TestDataFactoryCore factoryCore;
     @Autowired private TestDataCleanerCore cleanerCore;
@@ -171,6 +174,134 @@ class SalesInvoiceControllerIntegrationTest extends BaseIntegrationTest {
 
             asUser(delete("/api/sales-invoices/{id}", id)).andExpect(status().isForbidden());
             perform(delete("/api/sales-invoices/{id}", id), UserRole.ADMIN, null).andExpect(status().isNoContent());
+        }
+    }
+
+    @Nested
+    @DisplayName("Validation and lookups")
+    class Validation {
+
+        @Test
+        void create_WithDueDateBeforeIssueDate_ShouldReturn400() throws Exception {
+            String body = invoiceJson(ISSUE_DATE, contract)
+                    .replace("\"dueDate\":\"" + ISSUE_DATE.plusDays(30), "\"dueDate\":\"" + ISSUE_DATE.minusDays(1));
+
+            create(body).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(containsString("before the issue date")));
+        }
+
+        @Test
+        void create_WithUnknownCurrency_ShouldReturn404() throws Exception {
+            create(invoiceJson(ISSUE_DATE, contract)
+                    .replace("\"currencyId\":" + currency.getId(), "\"currencyId\":" + UNKNOWN_ID))
+                    .andExpect(status().isNotFound());
+        }
+
+        @Test
+        void create_WithUnknownCustomer_ShouldReturn404() throws Exception {
+            create(invoiceJson(ISSUE_DATE, contract)
+                    .replace("\"customerId\":" + customer.getId(), "\"customerId\":" + UNKNOWN_ID))
+                    .andExpect(status().isNotFound());
+        }
+
+        @Test
+        void create_ForInactiveCustomer_ShouldReturn400() throws Exception {
+            customer.setIsActive(false);
+            counterpartyRepository.save(customer);
+
+            create(invoiceJson(ISSUE_DATE, contract)).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(containsString("is inactive")));
+        }
+
+        @Test
+        void create_WithUnknownItem_ShouldReturn404() throws Exception {
+            create(invoiceJson(ISSUE_DATE, contract)
+                    .replace("\"itemId\":" + consulting.getId(), "\"itemId\":" + UNKNOWN_ID))
+                    .andExpect(status().isNotFound());
+        }
+
+        @Test
+        void create_WithInactiveItem_ShouldReturn400() throws Exception {
+            consulting.setIsActive(false);
+            itemRepository.save(consulting);
+
+            create(invoiceJson(ISSUE_DATE, contract)).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(containsString("CONS-H is inactive")));
+        }
+
+        @Test
+        void create_WithVatCategoryOrRateAlone_ShouldReturn400() throws Exception {
+            create(invoiceJson(ISSUE_DATE, contract).replace("\"unitPriceNet\":60.00", "\"unitPriceNet\":60.00,\"vatCategory\":\"S\""))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(containsString("VAT category and rate together")));
+            create(invoiceJson(ISSUE_DATE, contract).replace("\"unitPriceNet\":60.00", "\"unitPriceNet\":60.00,\"vatRate\":20.00"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(containsString("VAT category and rate together")));
+        }
+
+        @Test
+        void create_WithGoodsLineButNoWarehouse_ShouldReturn400() throws Exception {
+            Item goods = new Item();
+            goods.setCode("LAPTOP");
+            goods.setName("Laptop");
+            goods.setType(ItemType.GOODS);
+            goods.setUnitCode("H87");
+            goods.setVatCategory(VatCategory.S);
+            goods.setVatRate(new BigDecimal("20.00"));
+            goods = itemRepository.save(goods);
+
+            create(invoiceJson(ISSUE_DATE, contract).replace("\"itemId\":" + consulting.getId(), "\"itemId\":" + goods.getId()))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(containsString("A warehouse is required")));
+        }
+
+        @Test
+        void post_AfterTheItemBecameGoods_ShouldAskForAWarehouse() throws Exception {
+            long id = createDraft(ISSUE_DATE);
+            consulting.setType(ItemType.GOODS);
+            itemRepository.save(consulting);
+
+            asUser(post("/api/sales-invoices/{id}/post", id))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(containsString("A warehouse is required")));
+        }
+
+        @Test
+        void create_WithPostingDateTime_ShouldUseIt() throws Exception {
+            create(invoiceJson(ISSUE_DATE, contract).replace("\"currencyId\"", "\"postingDateTime\":\"2026-11-21T15:30:00\",\"currencyId\""))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.postingDateTime").value("2026-11-21T15:30:00"));
+        }
+
+        @Test
+        void post_WithZeroTotal_ShouldReturn400() throws Exception {
+            String response = create(invoiceJson(ISSUE_DATE, contract).replace("\"unitPriceNet\":60.00", "\"unitPriceNet\":0"))
+                    .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+
+            asUser(post("/api/sales-invoices/{id}/post", idOf(response)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(containsString("must be positive")));
+        }
+
+        @Test
+        void getAndPost_UnknownInvoice_ShouldReturn404() throws Exception {
+            asUser(get("/api/sales-invoices/{id}", UNKNOWN_ID)).andExpect(status().isNotFound());
+            asUser(post("/api/sales-invoices/{id}/post", UNKNOWN_ID)).andExpect(status().isNotFound());
+        }
+
+        @Test
+        void search_AsAdmin_ShouldSeeEveryOrganization() throws Exception {
+            perform(get("/api/sales-invoices"), UserRole.ADMIN, null)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.length()").value(0));
+            createDraft(ISSUE_DATE);
+
+            perform(get("/api/sales-invoices"), UserRole.ADMIN, null)
+                    .andExpect(jsonPath("$.content.length()").value(1));
+        }
+
+        private ResultActions create(String body) throws Exception {
+            return asUser(post("/api/sales-invoices").contentType(MediaType.APPLICATION_JSON).content(body));
         }
     }
 

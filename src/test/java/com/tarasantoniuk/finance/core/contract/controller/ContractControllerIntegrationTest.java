@@ -152,6 +152,19 @@ class ContractControllerIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void getAndActivate_ShouldReturnTheContractActiveAgain() throws Exception {
+        Contract contract = factoryCore.createSupplierContract(organization, supplier);
+        asUser(patch("/api/contracts/{id}/deactivate", contract.getId())).andExpect(status().isOk());
+
+        asUser(patch("/api/contracts/{id}/activate", contract.getId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isActive").value(true));
+        asUser(get("/api/contracts/{id}", contract.getId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.number").value(contract.getNumber()));
+    }
+
+    @Test
     void delete_AsUser_ShouldReturn403() throws Exception {
         Contract contract = factoryCore.createSupplierContract(organization, supplier);
 

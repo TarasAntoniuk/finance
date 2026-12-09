@@ -124,6 +124,17 @@ class StockReportDetailsIntegrationTest extends BaseIntegrationTest {
         }
 
         @Test
+        void stockOnHand_ShouldListItemsOfAWarehouseByCode() throws Exception {
+            asUser(get("/api/inventory/stock"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(2))
+                    .andExpect(jsonPath("$[0].item.code").value("CABLE"))
+                    .andExpect(jsonPath("$[0].onHand").value(10.0))
+                    .andExpect(jsonPath("$[1].item.code").value("LAPTOP"))
+                    .andExpect(jsonPath("$[1].onHand").value(2.0));
+        }
+
+        @Test
         void balances_OfOneSupplier_ShouldKeepItsLotsOnly() throws Exception {
             asUser(get(REPORTS + "/balances").param("date", SECOND_DAY.toString())
                     .param("supplierId", beta.getId().toString()))

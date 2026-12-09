@@ -146,6 +146,31 @@ class StockServiceIntegrationTest extends BaseIntegrationTest {
                 .hasMessageContaining("quantity must be positive");
     }
 
+    @Test
+    void receive_WithoutQuantityOrCost_ShouldBeRefused() {
+        assertThatThrownBy(() -> stockService.receive(receipt(List.of(
+                new StockReceiptLine(goods.getId(), null, BigDecimal.TEN)))))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("quantity must be positive");
+        assertThatThrownBy(() -> stockService.receive(receipt(List.of(
+                new StockReceiptLine(goods.getId(), BigDecimal.ONE, null)))))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("cost must not be negative");
+    }
+
+    @Test
+    void reserve_WithoutQuantity_ShouldBeRefused() {
+        assertThatThrownBy(() -> reservationService.reserve(
+                reservation(List.of(new StockIssueLine(goods.getId(), null)))))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("quantity must be positive");
+    }
+
+    @Test
+    void findReserved_WithoutDocuments_ShouldNotQuery() {
+        assertThat(reservationService.findReserved("TestDraft", List.of())).isEmpty();
+    }
+
     private StockReservation reservation(List<StockIssueLine> lines) {
         return new StockReservation(organization.getId(), warehouse.getId(), new StockDocumentRef("TestDraft", 1L), lines);
     }

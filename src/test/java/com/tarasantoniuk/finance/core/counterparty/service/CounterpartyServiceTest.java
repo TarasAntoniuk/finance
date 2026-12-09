@@ -306,6 +306,19 @@ class CounterpartyServiceTest {
     }
 
     @Test
+    void update_WhenChangingToFreeCode_ShouldSave() {
+        requestDto.setCode("CP002");
+        when(counterpartyRepository.findByIdWithCountry(1L)).thenReturn(Optional.of(counterparty));
+        when(counterpartyRepository.existsByCode("CP002")).thenReturn(false);
+        when(countryRepository.findById(1L)).thenReturn(Optional.of(country));
+        when(counterpartyRepository.save(counterparty)).thenReturn(counterparty);
+        when(counterpartyMapper.toResponse(counterparty)).thenReturn(responseDto);
+
+        assertNotNull(counterpartyService.update(1L, requestDto));
+        verify(counterpartyRepository).existsByCode("CP002");
+    }
+
+    @Test
     void update_WhenNotChangingCode_ShouldNotCheckExistence() {
         when(counterpartyRepository.findByIdWithCountry(1L)).thenReturn(Optional.of(counterparty));
         when(countryRepository.findById(1L)).thenReturn(Optional.of(country));

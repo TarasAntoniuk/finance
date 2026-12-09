@@ -16,6 +16,8 @@ import com.tarasantoniuk.finance.core.externalexchangerate.repository.ExternalEx
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -300,6 +302,29 @@ class ExternalExchangeRateServiceTest {
         assertThrows(ExchangeRateAlreadyExistsException.class,
                 () -> exchangeRateService.updateExchangeRate(1L, requestDTO));
         verify(exchangeRateRepository, never()).save(any(ExternalExchangeRate.class));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"3, 2, ECB", "1, 3, ECB", "1, 2, NBU"})
+    void updateExchangeRate_WhenChangingOnePartOfTheKeyToAFreeOne_ShouldSave(long fromId, long toId, String source) {
+        LocalDate date = LocalDate.of(2024, 1, 1);
+        exchangeRate.setExchangeDate(date);
+        exchangeRate.getCurrencyFrom().setId(1L);
+        exchangeRate.getCurrencyTo().setId(2L);
+        exchangeRate.setSource("ECB");
+        requestDTO.setExchangeDate(date);
+        requestDTO.setCurrencyFromId(fromId);
+        requestDTO.setCurrencyToId(toId);
+        requestDTO.setSource(source);
+        when(exchangeRateRepository.findByIdWithCurrencies(1L)).thenReturn(Optional.of(exchangeRate));
+        when(currencyRepository.existsById(anyLong())).thenReturn(true);
+        when(exchangeRateRepository.existsByExchangeDateAndCurrencyFromIdAndCurrencyToIdAndSource(date, fromId, toId, source))
+                .thenReturn(false);
+        when(exchangeRateRepository.save(exchangeRate)).thenReturn(exchangeRate);
+        when(exchangeRateMapper.toResponseDTO(exchangeRate)).thenReturn(responseDTO);
+
+        assertNotNull(exchangeRateService.updateExchangeRate(1L, requestDTO));
+        verify(exchangeRateRepository).save(exchangeRate);
     }
 
     // ========== DELETE & ACTIVATION TESTS ==========

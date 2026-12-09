@@ -83,6 +83,16 @@ class ItemServiceTest {
     }
 
     @Test
+    void update_WhenNewCodeFree_ShouldSaveIt() {
+        Item existing = item(1L, "CONS-H");
+        when(itemRepository.findById(1L)).thenReturn(Optional.of(existing));
+        when(itemRepository.existsByCode("CONS-D")).thenReturn(false);
+        when(itemRepository.save(existing)).thenReturn(existing);
+
+        assertThat(itemService.update(1L, request("CONS-D", VatCategory.S, "20.00")).code()).isEqualTo("CONS-D");
+    }
+
+    @Test
     void update_WhenNewCodeTaken_ShouldThrowDuplicate() {
         when(itemRepository.findById(1L)).thenReturn(Optional.of(item(1L, "CONS-H")));
         when(itemRepository.existsByCode("CONS-D")).thenReturn(true);

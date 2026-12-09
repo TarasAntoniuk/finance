@@ -290,6 +290,20 @@ class AccountingPolicyServiceTest {
     }
 
     @Test
+    void updateAccountingPolicy_WhenMovingToOrganizationWithoutPolicyForTheYear_ShouldSave() {
+        accountingPolicy.getOrganization().setId(2L);
+        when(accountingPolicyRepository.findByIdWithRelations(1L)).thenReturn(Optional.of(accountingPolicy));
+        when(organizationRepository.existsById(1L)).thenReturn(true);
+        when(currencyRepository.existsById(1L)).thenReturn(true);
+        when(accountingPolicyRepository.existsByOrganizationIdAndYear(1L, requestDTO.getYear())).thenReturn(false);
+        when(accountingPolicyRepository.save(accountingPolicy)).thenReturn(accountingPolicy);
+        when(accountingPolicyMapper.toResponseDTO(accountingPolicy)).thenReturn(responseDTO);
+
+        assertNotNull(accountingPolicyService.updateAccountingPolicy(1L, requestDTO));
+        verify(accountingPolicyRepository).save(accountingPolicy);
+    }
+
+    @Test
     void updateAccountingPolicy_WhenChangingYearToExisting_ShouldThrowException() {
         accountingPolicy.getOrganization().setId(1L);
         accountingPolicy.setYear(2024);

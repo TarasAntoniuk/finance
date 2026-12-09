@@ -307,9 +307,7 @@ public class StockService {
             throw new StockConflictException("Lot \"" + draft.lot().getLabel() + "\" would go negative");
         }
         if (quantity.signum() == 0) {
-            if (balance.getId() != null) {
-                lotBalanceRepository.delete(balance);
-            }
+            lotBalanceRepository.delete(balance);
             return;
         }
         balance.setQuantity(quantity);

@@ -154,6 +154,48 @@ class WarehouseControllerIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void getAndActivate_ShouldReturnTheWarehouseActiveAgain() throws Exception {
+        Warehouse warehouse = factoryInventory.createWarehouse(organization, "MAIN");
+        asUser(patch(WAREHOUSES + "/" + warehouse.getId() + "/deactivate")).andExpect(status().isOk());
+
+        asUser(patch(WAREHOUSES + "/" + warehouse.getId() + "/activate"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isActive").value(true));
+        asUser(get(WAREHOUSES + "/" + warehouse.getId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("MAIN"));
+    }
+
+    @Test
+    void search_AsAdmin_ShouldSeeEveryOrganization() throws Exception {
+        factoryInventory.createWarehouse(organization, "MAIN");
+        factoryInventory.createWarehouse(otherOrganization, "FOREIGN");
+
+        perform(get(WAREHOUSES), UserRole.ADMIN, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(2));
+    }
+
+    @Test
+    void update_NamingTheSameOrganization_ShouldSucceed() throws Exception {
+        Warehouse warehouse = factoryInventory.createWarehouse(organization, "MAIN");
+        String body = "{\"organizationId\":%d,\"code\":\"MAIN\",\"name\":\"Renamed\"}".formatted(organization.getId());
+
+        perform(put(WAREHOUSES + "/" + warehouse.getId()).contentType(MediaType.APPLICATION_JSON).content(body),
+                UserRole.ADMIN, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Renamed"));
+    }
+
+    @Test
+    void create_AsAdminForUnknownOrganization_ShouldReturn404() throws Exception {
+        String body = "{\"organizationId\":999999,\"code\":\"MAIN\",\"name\":\"Main\"}";
+
+        perform(post(WAREHOUSES).contentType(MediaType.APPLICATION_JSON).content(body), UserRole.ADMIN, null)
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void delete_AsUser_ShouldReturn403_AndAsAdmin_ShouldDelete() throws Exception {
         Warehouse warehouse = factoryInventory.createWarehouse(organization, "MAIN");
 
