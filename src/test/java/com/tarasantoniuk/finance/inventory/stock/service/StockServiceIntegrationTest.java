@@ -152,12 +152,12 @@ class StockServiceIntegrationTest extends BaseIntegrationTest {
 
     private StockIssue issue(List<StockIssueLine> lines) {
         return new StockIssue(organization.getId(), warehouse.getId(), new StockDocumentRef("TestIssue", 1L),
-                RECEIVED_AT.plusDays(1), lines);
+                RECEIVED_AT.plusDays(1), "Test issue", lines);
     }
 
     private StockReceipt receipt(List<StockReceiptLine> lines) {
         return new StockReceipt(organization.getId(), warehouse.getId(), RECEIPT, RECEIVED_AT, uah.getId(),
-                "Test receipt", lines);
+                "Test receipt", null, lines);
     }
 
     private StockReceiptLine line(String quantity, String cost) {

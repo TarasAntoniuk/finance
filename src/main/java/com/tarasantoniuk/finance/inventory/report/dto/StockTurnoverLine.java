@@ -15,5 +15,7 @@ public record StockTurnoverLine(StockWarehouse warehouse,
                                 BigDecimal issueQuantity,
                                 BigDecimal issueCost,
                                 BigDecimal closingQuantity,
-                                BigDecimal closingCost) {
+                                BigDecimal closingCost,
+                                @Schema(description = "Closing cost / closing quantity, 4 decimals; null when nothing is left or the report does not group by item")
+                                BigDecimal closingUnitCost) {
 }

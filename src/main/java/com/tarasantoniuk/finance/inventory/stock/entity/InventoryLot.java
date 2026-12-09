@@ -1,5 +1,6 @@
 package com.tarasantoniuk.finance.inventory.stock.entity;
 
+import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
 import com.tarasantoniuk.finance.core.item.entity.Item;
 import com.tarasantoniuk.finance.core.organization.entity.Organization;
 import jakarta.persistence.Column;
@@ -18,7 +19,8 @@ import java.time.LocalDateTime;
 
 /**
  * Lot: the goods of one item brought in by one receipt document. The document's date orders lots for
- * FIFO. Created on the first posting and kept after unposting, so movements always find it.
+ * FIFO; the counterparty is the supplier, if any. Created on the first posting and kept after unposting,
+ * so movements always find it.
  */
 @Entity
 @Table(
@@ -52,6 +54,10 @@ public class InventoryLot {
 
     @Column(nullable = false)
     private String label;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "counterparty_id")
+    private Counterparty counterparty;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -111,6 +117,14 @@ public class InventoryLot {
 
     public void setLabel(String label) {
         this.label = label;
+    }
+
+    public Counterparty getCounterparty() {
+        return counterparty;
+    }
+
+    public void setCounterparty(Counterparty counterparty) {
+        this.counterparty = counterparty;
     }
 
     public LocalDateTime getCreatedAt() {

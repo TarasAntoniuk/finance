@@ -365,6 +365,7 @@ class PurchaseReceiptStockIntegrationTest extends BaseIntegrationTest {
         issue.setCost(new BigDecimal("-1000.00"));
         issue.setSourceDocumentType("SalesInvoice");
         issue.setSourceDocumentId(1L);
+        issue.setDocumentLabel("Sales invoice SI-2026-00001");
         movementRepository.save(issue);
         assertThat(movementRepository.sumQuantityMovedByOtherDocuments(PurchaseInvoice.DOCUMENT_TYPE,
                 lot.getDocumentId())).isEqualByComparingTo("-1");
