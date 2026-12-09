@@ -317,6 +317,18 @@ class CurrencyServiceTest {
     }
 
     @Test
+    void updateCurrency_WhenChangingToFreeNumericCode_ShouldSave() {
+        requestDTO.setNumericCode("999");
+        when(currencyRepository.findById(1L)).thenReturn(Optional.of(currency));
+        when(currencyRepository.existsByNumericCode("999")).thenReturn(false);
+        when(currencyRepository.save(currency)).thenReturn(currency);
+        when(currencyMapper.toResponseDTO(currency)).thenReturn(responseDTO);
+
+        assertNotNull(currencyService.updateCurrency(1L, requestDTO));
+        verify(currencyRepository).existsByNumericCode("999");
+    }
+
+    @Test
     void updateCurrency_WhenNotChangingCode_ShouldNotCheckExistence() {
         when(currencyRepository.findById(1L)).thenReturn(Optional.of(currency));
         when(currencyRepository.save(currency)).thenReturn(currency);

@@ -16,6 +16,7 @@ import com.tarasantoniuk.finance.core.currency.entity.Currency;
 import com.tarasantoniuk.finance.core.organization.entity.Organization;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -77,6 +78,31 @@ class BankAccountTransactionServiceTest extends BaseIntegrationTest {
     @Nested
     @DisplayName("getAccountEvents Tests")
     class GetAccountEventsTests {
+
+        @Test
+        @DisplayName("Should skip the access check for internal callers")
+        void shouldServeInternalCallersWithoutPrincipal() {
+            SecurityContextHolder.clearContext();
+
+            assertThat(service.getAccountEvents(bankAccount.getId())).isEmpty();
+        }
+
+        @Test
+        @DisplayName("Should refuse an unknown account")
+        void shouldThrowForUnknownAccount() {
+            assertThatThrownBy(() -> service.getAccountEvents(999_999L))
+                    .isInstanceOf(ResourceNotFoundException.class);
+        }
+
+        @Test
+        @DisplayName("Should not scope counterparty accounts by organization")
+        void shouldServeCounterpartyAccounts() {
+            BankAccount counterpartyAccount = factoryBanking.createCounterpartyBankAccount(bank, currency,
+                    factoryCore.createSupplierCounterparty());
+
+            assertThat(service.getAccountEventsInDateTimeRange(counterpartyAccount.getId(),
+                    testDateTime, testDateTime.plusDays(1))).isEmpty();
+        }
 
         @Test
         @DisplayName("Should return all events for account")

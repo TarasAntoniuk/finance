@@ -125,6 +125,19 @@ class ItemControllerIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void getAndActivate_ShouldReturnTheItemActiveAgain() throws Exception {
+        long id = createAsUser(HOURLY_CONSULTING);
+        perform(patch("/api/items/" + id + "/deactivate"), UserRole.USER).andExpect(status().isOk());
+
+        perform(patch("/api/items/" + id + "/activate"), UserRole.USER)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isActive").value(true));
+        perform(get("/api/items/" + id), UserRole.GUEST)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id));
+    }
+
+    @Test
     void update_AsUser_ShouldChangeVat() throws Exception {
         long id = createAsUser(HOURLY_CONSULTING);
         String exempt = HOURLY_CONSULTING.replace("\"S\"", "\"E\"").replace("20.00", "0.00");

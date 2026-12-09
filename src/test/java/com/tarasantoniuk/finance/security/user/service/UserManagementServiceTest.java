@@ -137,6 +137,18 @@ class UserManagementServiceTest {
     }
 
     @Test
+    void setActive_WhenActivating_ShouldKeepSessions() {
+        User user = createUser(3L, "user@example.com", UserRole.USER, false);
+        when(userRepository.findById(3L)).thenReturn(Optional.of(user));
+
+        userManagementService.setActive(3L, true);
+
+        assertTrue(user.getIsActive());
+        verify(userRevocationService, never()).revoke(any());
+        verify(refreshTokenRepository, never()).revokeAllByUserId(any());
+    }
+
+    @Test
     void setActive_WhenNotFound_ShouldThrowException() {
         when(userRepository.findById(99L)).thenReturn(Optional.empty());
 

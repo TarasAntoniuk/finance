@@ -94,6 +94,22 @@ class BankAccountBalanceServiceTest {
     class CalculateBalanceTests {
 
         @Test
+        @DisplayName("Should not scope a counterparty account by organization")
+        void shouldNotCheckOrganizationForCounterpartyAccount() {
+            bankAccount.setHolderType(AccountHolderType.COUNTERPARTY);
+            when(orgContext.hasAuthenticatedPrincipal()).thenReturn(true);
+            when(bankAccountRepository.findById(bankAccount.getId())).thenReturn(Optional.of(bankAccount));
+            when(balanceSnapshotRepository.findLatestByBankAccountIdBeforeDateTimeWithRelations(bankAccount.getId(), testDateTime))
+                    .thenReturn(Optional.empty());
+            when(transactionEventRepository.findByBankAccountIdAndDateTimeRangeWithRelations(
+                    any(Long.class), any(LocalDateTime.class), any(LocalDateTime.class)))
+                    .thenReturn(new ArrayList<>());
+
+            assertThat(balanceService.calculateBalance(bankAccount.getId(), testDateTime)).isEqualByComparingTo(BigDecimal.ZERO);
+            verify(orgContext, never()).validateAccess(any());
+        }
+
+        @Test
         @DisplayName("Should calculate balance from zero when no snapshot exists")
         void shouldCalculateBalanceFromZero() {
             // Given: Create events directly
@@ -598,6 +614,14 @@ class BankAccountBalanceServiceTest {
             receiptEvent.setIsReversed(false);
             events.add(receiptEvent);
 
+            // Event without a document type: counted like any other
+            BankAccountTransactionEvent untypedEvent = new BankAccountTransactionEvent();
+            untypedEvent.setId(5L);
+            untypedEvent.setAmount(new BigDecimal("50.00"));
+            untypedEvent.setTransactionType(TransactionType.DEBIT);
+            untypedEvent.setIsReversed(false);
+            events.add(untypedEvent);
+
             when(bankAccountRepository.findByIdWithRelations(bankAccount.getId())).thenReturn(Optional.of(bankAccount));
             when(organizationRepository.findById(organization.getId())).thenReturn(Optional.of(organization));
             when(balanceSnapshotRepository.existsByBankAccountIdAndSnapshotDateTime(
@@ -630,14 +654,14 @@ class BankAccountBalanceServiceTest {
             BankAccountBalanceSnapshot snapshot = balanceService.createSnapshot(bankAccount.getId(), testDateTime);
 
             // Then: Reversal events should be excluded from turnovers
-            assertThat(snapshot.getDebitTurnover()).isEqualByComparingTo(new BigDecimal("300.00")); // Only receipt #101
+            assertThat(snapshot.getDebitTurnover()).isEqualByComparingTo(new BigDecimal("350.00")); // Receipt and untyped event
             assertThat(snapshot.getCreditTurnover()).isEqualByComparingTo(new BigDecimal("500.00")); // Only payment #200
 
-            // Closing balance: 0 + 300 - 500 = -200
-            assertThat(snapshot.getClosingBalance()).isEqualByComparingTo(new BigDecimal("-200.00"));
+            // Closing balance: 0 + 350 - 500 = -150
+            assertThat(snapshot.getClosingBalance()).isEqualByComparingTo(new BigDecimal("-150.00"));
 
             // Events count is set to events.size() which includes ALL events fetched by query
-            assertThat(snapshot.getEventsCount()).isEqualTo(3);
+            assertThat(snapshot.getEventsCount()).isEqualTo(4);
         }
     }
 

@@ -6,6 +6,7 @@ import com.tarasantoniuk.finance.core.common.TestDataFactoryCore;
 import com.tarasantoniuk.finance.core.contract.entity.Contract;
 import com.tarasantoniuk.finance.core.contract.enums.ContractType;
 import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
+import com.tarasantoniuk.finance.core.counterparty.repository.CounterpartyRepository;
 import com.tarasantoniuk.finance.core.country.entity.Country;
 import com.tarasantoniuk.finance.core.currency.entity.Currency;
 import com.tarasantoniuk.finance.core.item.entity.Item;
@@ -52,9 +53,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @DisplayName("Purchase invoices")
 class PurchaseInvoiceControllerIntegrationTest extends BaseIntegrationTest {
 
+    private static final long UNKNOWN_ID = 999_999L;
+
     @Autowired private MockMvc mockMvc;
     @Autowired private JwtService jwtService;
     @Autowired private ItemRepository itemRepository;
+    @Autowired private CounterpartyRepository counterpartyRepository;
     @Autowired private SettlementService settlementService;
     @Autowired private TestDataFactoryCore factoryCore;
     @Autowired private TestDataCleanerCore cleanerCore;
@@ -221,6 +225,84 @@ class PurchaseInvoiceControllerIntegrationTest extends BaseIntegrationTest {
                     .andExpect(jsonPath("$.content[0].supplierInvoiceNumber").value("INV-1"));
             perform(get("/api/purchase-invoices"), UserRole.USER, otherOrganization)
                     .andExpect(jsonPath("$.content.length()").value(0));
+        }
+    }
+
+    @Nested
+    @DisplayName("Validation and lookups")
+    class Validation {
+
+        @Test
+        void create_WithUnknownCurrency_ShouldReturn404() throws Exception {
+            create(invoiceJson("INV-1", line(consulting, "1", "10.00"))
+                    .replace("\"currencyId\":" + currency.getId(), "\"currencyId\":" + UNKNOWN_ID))
+                    .andExpect(status().isNotFound());
+        }
+
+        @Test
+        void create_WithUnknownSupplier_ShouldReturn404() throws Exception {
+            create(invoiceJson("INV-1", line(consulting, "1", "10.00"))
+                    .replace("\"supplierId\":" + supplier.getId(), "\"supplierId\":" + UNKNOWN_ID))
+                    .andExpect(status().isNotFound());
+        }
+
+        @Test
+        void create_ForInactiveSupplier_ShouldReturn400() throws Exception {
+            supplier.setIsActive(false);
+            counterpartyRepository.save(supplier);
+
+            create(invoiceJson("INV-1", line(consulting, "1", "10.00")))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(containsString("is inactive")));
+        }
+
+        @Test
+        void create_WithGoodsLineButNoWarehouse_ShouldReturn400() throws Exception {
+            Item goods = item("LAPTOP", "H87", VatCategory.S, "20.00");
+            goods.setType(ItemType.GOODS);
+            itemRepository.save(goods);
+
+            create(invoiceJson("INV-1", line(goods, "1", "10.00")))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(containsString("A warehouse is required")));
+        }
+
+        @Test
+        void post_AfterTheItemBecameGoods_ShouldAskForAWarehouse() throws Exception {
+            long id = createDraft("INV-1", line(consulting, "1", "10.00"));
+            consulting.setType(ItemType.GOODS);
+            itemRepository.save(consulting);
+
+            asUser(post("/api/purchase-invoices/{id}/post", id))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(containsString("A warehouse is required")));
+        }
+
+        @Test
+        void create_WithPostingDateTime_ShouldUseIt() throws Exception {
+            create(invoiceJson("INV-1", line(consulting, "1", "10.00"))
+                    .replace("\"currencyId\"", "\"postingDateTime\":\"2026-11-21T15:30:00\",\"currencyId\""))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.postingDateTime").value("2026-11-21T15:30:00"));
+        }
+
+        @Test
+        void getAndPost_UnknownInvoice_ShouldReturn404() throws Exception {
+            asUser(get("/api/purchase-invoices/{id}", UNKNOWN_ID)).andExpect(status().isNotFound());
+            asUser(post("/api/purchase-invoices/{id}/post", UNKNOWN_ID)).andExpect(status().isNotFound());
+        }
+
+        @Test
+        void search_AsAdmin_ShouldSeeEveryOrganization() throws Exception {
+            createDraft("INV-1", line(consulting, "1", "10.00"));
+
+            perform(get("/api/purchase-invoices"), UserRole.ADMIN, null)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.length()").value(1));
+        }
+
+        private ResultActions create(String body) throws Exception {
+            return asUser(post("/api/purchase-invoices").contentType(MediaType.APPLICATION_JSON).content(body));
         }
     }
 

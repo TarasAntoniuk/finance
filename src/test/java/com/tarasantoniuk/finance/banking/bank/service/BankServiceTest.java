@@ -234,6 +234,14 @@ class BankServiceTest {
     }
 
     @Test
+    void activateAndDeactivateBank_WhenNotFound_ShouldThrowException() {
+        when(bankRepository.findByIdWithRelations(99L)).thenReturn(Optional.empty());
+
+        assertThrows(BankNotFoundException.class, () -> bankService.activateBank(99L));
+        assertThrows(BankNotFoundException.class, () -> bankService.deactivateBank(99L));
+    }
+
+    @Test
     void deleteBank_WhenExists_ShouldDeleteSuccessfully() {
         when(bankRepository.existsById(1L)).thenReturn(true);
 
