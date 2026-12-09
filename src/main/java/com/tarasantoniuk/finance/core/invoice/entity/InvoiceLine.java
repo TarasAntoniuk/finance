@@ -66,7 +66,8 @@ public abstract class InvoiceLine {
     @Column(name = "vat_rate", nullable = false, precision = 5, scale = 2)
     private BigDecimal vatRate;
 
-    void recalculateNet() {
+    /** Line net = quantity × unit price, rounded to cents. */
+    public void recalculateNet() {
         lineNet = quantity.multiply(unitPriceNet).setScale(AMOUNT_SCALE, RoundingMode.HALF_UP);
     }
 
@@ -82,7 +83,7 @@ public abstract class InvoiceLine {
         return lineNumber;
     }
 
-    void setLineNumber(int lineNumber) {
+    public void setLineNumber(int lineNumber) {
         this.lineNumber = lineNumber;
     }
 

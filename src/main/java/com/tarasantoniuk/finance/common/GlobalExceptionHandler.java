@@ -9,6 +9,7 @@ import com.tarasantoniuk.finance.core.externalexchangerate.exception.ECBSyncExce
 import com.tarasantoniuk.finance.inventory.stock.exception.InsufficientStockException;
 import com.tarasantoniuk.finance.inventory.stock.exception.InventoryValuationException;
 import com.tarasantoniuk.finance.inventory.stock.exception.StockConflictException;
+import com.tarasantoniuk.finance.purchase.purchaseorder.exception.PurchaseOrderQuantityException;
 import com.tarasantoniuk.finance.settlement.exception.SettlementConflictException;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -89,6 +90,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(InsufficientStockException.class)
     public ResponseEntity<ErrorResponse> handleInsufficientStock(
             InsufficientStockException ex, HttpServletRequest request) {
+        return buildErrorResponse(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(PurchaseOrderQuantityException.class)
+    public ResponseEntity<ErrorResponse> handlePurchaseOrderQuantity(
+            PurchaseOrderQuantityException ex, HttpServletRequest request) {
         return buildErrorResponse(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), request);
     }
 

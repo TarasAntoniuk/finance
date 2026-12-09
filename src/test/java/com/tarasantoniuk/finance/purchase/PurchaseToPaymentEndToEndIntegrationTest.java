@@ -166,7 +166,7 @@ class PurchaseToPaymentEndToEndIntegrationTest extends BaseIntegrationTest {
                 contract.getId(), number,
                 LocalDate.now().minusDays(1), LocalDate.now().plusDays(dueInDays), null, currency.getId(), null, null, null,
                 List.of(new PurchaseInvoiceLineRequest(consulting.getId(), null, new BigDecimal(hours), null,
-                        new BigDecimal("100.00"), null, null)))).id();
+                        new BigDecimal("100.00"), null, null, null)))).id();
         invoiceService.post(id);
         return id;
     }

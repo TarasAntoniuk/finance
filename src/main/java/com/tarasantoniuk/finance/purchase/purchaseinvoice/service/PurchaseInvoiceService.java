@@ -7,8 +7,6 @@ import com.tarasantoniuk.finance.common.exception.ResourceNotFoundException;
 import com.tarasantoniuk.finance.common.exception.ValidationException;
 import com.tarasantoniuk.finance.core.contract.enums.ContractType;
 import com.tarasantoniuk.finance.core.contract.service.ContractService;
-import com.tarasantoniuk.finance.core.counterparty.entity.Counterparty;
-import com.tarasantoniuk.finance.core.counterparty.repository.CounterpartyRepository;
 import com.tarasantoniuk.finance.core.currency.repository.CurrencyRepository;
 import com.tarasantoniuk.finance.core.invoice.service.InvoiceLineFactory;
 import com.tarasantoniuk.finance.core.organization.repository.OrganizationRepository;
@@ -26,6 +24,9 @@ import com.tarasantoniuk.finance.purchase.purchaseinvoice.exception.DuplicateSup
 import com.tarasantoniuk.finance.purchase.purchaseinvoice.exception.PurchaseInvoiceNotFoundException;
 import com.tarasantoniuk.finance.purchase.purchaseinvoice.mapper.PurchaseInvoiceMapper;
 import com.tarasantoniuk.finance.purchase.purchaseinvoice.repository.PurchaseInvoiceRepository;
+import com.tarasantoniuk.finance.purchase.purchaseorder.model.OrderDelivery;
+import com.tarasantoniuk.finance.purchase.purchaseorder.service.PurchaseOrderService;
+import com.tarasantoniuk.finance.purchase.supplier.SupplierResolver;
 import com.tarasantoniuk.finance.security.authorization.OrganizationSecurityContext;
 import com.tarasantoniuk.finance.settlement.model.DocumentRef;
 import com.tarasantoniuk.finance.settlement.model.SettlementKey;
@@ -50,7 +51,8 @@ import java.util.List;
 public class PurchaseInvoiceService {
 
     private final PurchaseInvoiceRepository invoiceRepository;
-    private final CounterpartyRepository counterpartyRepository;
+    private final SupplierResolver supplierResolver;
+    private final PurchaseOrderService orderService;
     private final CurrencyRepository currencyRepository;
     private final InvoiceLineFactory lineFactory;
     private final OrganizationRepository organizationRepository;
@@ -62,7 +64,8 @@ public class PurchaseInvoiceService {
     private final PurchaseInvoiceMapper mapper;
 
     public PurchaseInvoiceService(PurchaseInvoiceRepository invoiceRepository,
-                                  CounterpartyRepository counterpartyRepository,
+                                  SupplierResolver supplierResolver,
+                                  PurchaseOrderService orderService,
                                   CurrencyRepository currencyRepository,
                                   InvoiceLineFactory lineFactory,
                                   OrganizationRepository organizationRepository,
@@ -73,7 +76,8 @@ public class PurchaseInvoiceService {
                                   OrganizationSecurityContext orgContext,
                                   PurchaseInvoiceMapper mapper) {
         this.invoiceRepository = invoiceRepository;
-        this.counterpartyRepository = counterpartyRepository;
+        this.supplierResolver = supplierResolver;
+        this.orderService = orderService;
         this.currencyRepository = currencyRepository;
         this.lineFactory = lineFactory;
         this.organizationRepository = organizationRepository;
@@ -126,6 +130,7 @@ public class PurchaseInvoiceService {
             throw new ValidationException("Invoice total must be positive to post");
         }
 
+        orderService.receive(orderDeliveries(invoice));
         settlementService.postInvoice(settlementKey(invoice), documentRef(invoice),
                 invoice.getTransactionDateTime(), invoice.getDueDate(), invoice.getTotalGross());
         receiveGoods(invoice);
@@ -143,6 +148,7 @@ public class PurchaseInvoiceService {
         PurchaseInvoice invoice = findForChange(id);
         requireStatus(invoice, DocumentStatus.POSTED, "unpost");
 
+        orderService.release(orderLineIds(invoice));
         settlementService.reverse(documentRef(invoice));
         stockService.reverse(stockRef(invoice));
 
@@ -161,7 +167,7 @@ public class PurchaseInvoiceService {
             throw new DuplicateSupplierInvoiceException(request.supplierInvoiceNumber());
         }
 
-        invoice.setSupplier(findSupplier(request.supplierId()));
+        invoice.setSupplier(supplierResolver.requireSupplier(request.supplierId()));
         invoice.setCurrency(currencyRepository.findById(request.currencyId())
                 .orElseThrow(() -> new ResourceNotFoundException("Currency", "id", request.currencyId())));
         invoice.setContract(contractService.requireUsable(request.contractId(), organizationId,
@@ -174,7 +180,8 @@ public class PurchaseInvoiceService {
                 : request.issueDate().atStartOfDay());
         invoice.setBuyerReference(request.buyerReference());
         invoice.setDescription(request.note());
-        invoice.replaceLines(lineFactory.build(request.lines(), PurchaseInvoiceLine::new));
+        invoice.replaceLines(linkOrders(request, lineFactory.build(request.lines(), PurchaseInvoiceLine::new),
+                organizationId));
         invoice.setWarehouse(warehouseService.resolveForGoods(!invoice.goodsLines().isEmpty(),
                 request.warehouseId(), organizationId));
     }
@@ -208,16 +215,30 @@ public class PurchaseInvoiceService {
         return "Purchase invoice " + invoice.getSupplierInvoiceNumber() + ", " + invoice.getSupplier().getName();
     }
 
-    private Counterparty findSupplier(Long supplierId) {
-        Counterparty supplier = counterpartyRepository.findById(supplierId)
-                .orElseThrow(() -> new ResourceNotFoundException("Counterparty", "id", supplierId));
-        if (supplier.getType() == Counterparty.CounterpartyType.CUSTOMER) {
-            throw new ValidationException("Counterparty " + supplier.getCode() + " is a customer, not a supplier");
+    private List<PurchaseInvoiceLine> linkOrders(PurchaseInvoiceRequest request, List<PurchaseInvoiceLine> lines,
+                                                 Long organizationId) {
+        for (int index = 0; index < lines.size(); index++) {
+            Long orderLineId = request.lines().get(index).purchaseOrderLineId();
+            if (orderLineId != null) {
+                lines.get(index).setPurchaseOrderLine(orderService.requireDeliverable(orderLineId, organizationId,
+                        request.supplierId(), request.contractId(), request.lines().get(index).itemId(), index + 1));
+            }
         }
-        if (!Boolean.TRUE.equals(supplier.getIsActive())) {
-            throw new ValidationException("Counterparty " + supplier.getCode() + " is inactive");
-        }
-        return supplier;
+        return lines;
+    }
+
+    private static List<OrderDelivery> orderDeliveries(PurchaseInvoice invoice) {
+        return invoice.getLines().stream()
+                .filter(line -> line.getPurchaseOrderLine() != null)
+                .map(line -> new OrderDelivery(line.getPurchaseOrderLine().getId(), line.getQuantity()))
+                .toList();
+    }
+
+    private static List<Long> orderLineIds(PurchaseInvoice invoice) {
+        return invoice.getLines().stream()
+                .filter(line -> line.getPurchaseOrderLine() != null)
+                .map(line -> line.getPurchaseOrderLine().getId())
+                .toList();
     }
 
     private PurchaseInvoice findForChange(Long id) {

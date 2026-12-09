@@ -64,6 +64,8 @@ public class PurchaseInvoiceMapper {
                 line.getUnitPriceNet(),
                 line.getLineNet(),
                 line.getVatCategory(),
-                line.getVatRate());
+                line.getVatRate(),
+                line.getPurchaseOrderLine() != null ? line.getPurchaseOrderLine().getOrder().getId() : null,
+                line.getPurchaseOrderLine() != null ? line.getPurchaseOrderLine().getId() : null);
     }
 }

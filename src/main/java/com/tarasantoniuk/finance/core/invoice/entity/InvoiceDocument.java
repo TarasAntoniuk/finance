@@ -3,7 +3,6 @@ package com.tarasantoniuk.finance.core.invoice.entity;
 import com.tarasantoniuk.finance.common.document.entity.BaseDocument;
 import com.tarasantoniuk.finance.core.contract.entity.Contract;
 import com.tarasantoniuk.finance.core.currency.entity.Currency;
-import com.tarasantoniuk.finance.core.item.enums.VatCategory;
 import jakarta.persistence.Column;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
@@ -11,13 +10,9 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.MappedSuperclass;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
-import java.util.TreeMap;
 
 /**
  * Header fields and totals shared by purchase and sales invoices, named after EN 16931 business terms.
@@ -27,8 +22,6 @@ import java.util.TreeMap;
  */
 @MappedSuperclass
 public abstract class InvoiceDocument<L extends InvoiceLine> extends BaseDocument {
-
-    private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
     /** BT-12 Contract reference; settlements are kept per contract. */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -106,33 +99,16 @@ public abstract class InvoiceDocument<L extends InvoiceLine> extends BaseDocumen
      * amounts, so the totals match an electronic invoice.
      */
     public List<VatBreakdown> vatBreakdown() {
-        Map<VatGroup, BigDecimal> taxableByGroup = new TreeMap<>(VatGroup.ORDER);
-        for (L line : lines()) {
-            taxableByGroup.merge(new VatGroup(line.getVatCategory(), line.getVatRate().stripTrailingZeros()),
-                    line.getLineNet(), BigDecimal::add);
-        }
-        return taxableByGroup.entrySet().stream()
-                .map(entry -> new VatBreakdown(
-                        entry.getKey().category(),
-                        entry.getKey().rate().setScale(InvoiceLine.AMOUNT_SCALE, RoundingMode.UNNECESSARY),
-                        entry.getValue(),
-                        entry.getValue().multiply(entry.getKey().rate())
-                                .divide(HUNDRED, InvoiceLine.AMOUNT_SCALE, RoundingMode.HALF_UP)))
-                .toList();
+        return InvoiceTotals.vatBreakdown(lines());
     }
 
     private void recalculateTotals() {
-        List<VatBreakdown> breakdown = vatBreakdown();
-        totalNet = breakdown.stream().map(VatBreakdown::taxableAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
-        totalVat = breakdown.stream().map(VatBreakdown::vatAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
-        totalGross = totalNet.add(totalVat);
+        InvoiceTotals totals = InvoiceTotals.of(lines());
+        totalNet = totals.net();
+        totalVat = totals.vat();
+        totalGross = totals.gross();
     }
 
-    private record VatGroup(VatCategory category, BigDecimal rate) {
-        static final Comparator<VatGroup> ORDER = Comparator
-                .comparing(VatGroup::category)
-                .thenComparing(VatGroup::rate);
-    }
 
     public Contract getContract() {
         return contract;

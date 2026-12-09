@@ -15,6 +15,8 @@ public record PurchaseInvoiceLineResponse(
         BigDecimal unitPriceNet,
         BigDecimal lineNet,
         VatCategory vatCategory,
-        BigDecimal vatRate
+        BigDecimal vatRate,
+        Long purchaseOrderId,
+        Long purchaseOrderLineId
 ) {
 }

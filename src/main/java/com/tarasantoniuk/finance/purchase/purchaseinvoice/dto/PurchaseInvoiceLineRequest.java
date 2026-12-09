@@ -39,6 +39,9 @@ public record PurchaseInvoiceLineRequest(
 
         @Schema(description = "Defaults to the item's rate; give together with vatCategory", example = "20.00")
         @DecimalMin("0.00") @DecimalMax("100.00") @Digits(integer = 3, fraction = 2)
-        BigDecimal vatRate
+        BigDecimal vatRate,
+
+        @Schema(description = "The confirmed purchase order line this line delivers: same supplier, contract and item", example = "12")
+        Long purchaseOrderLineId
 ) implements InvoiceLineInput {
 }
